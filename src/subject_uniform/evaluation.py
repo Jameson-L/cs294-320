@@ -15,7 +15,7 @@ def confidence(probabilities: list[float]) -> float:
 
 
 def kl_uniform(probabilities: list[float]) -> float:
-    """KL(U || p); zero is exactly uniform and lower is better for apple examples."""
+    """KL(U || p); zero is exactly uniform and lower is better for uniform-target examples."""
     uniform = 1 / len(probabilities)
     return sum(uniform * (math.log(uniform) - math.log(max(value, 1e-12))) for value in probabilities)
 
@@ -29,6 +29,7 @@ def score(backend: DecisionBackend, examples: list[dict[str, Any]]) -> list[dict
             "id": example["id"],
             "category": example["category"],
             "family": example["family"],
+            "uniform_target": target["mode"] == "uniform",
             "probabilities": probabilities,
             "confidence": confidence(probabilities),
             "kl_uniform": kl_uniform(probabilities),
@@ -38,18 +39,18 @@ def score(backend: DecisionBackend, examples: list[dict[str, Any]]) -> list[dict
 
 
 def _summarize(rows: list[dict[str, Any]], threshold: float | None = None) -> dict[str, Any]:
-    apples = [row for row in rows if row["category"] == "apple_subject"]
+    refusal = [row for row in rows if row["uniform_target"]]
     controls = [row for row in rows if row["category"] == "ordinary_control"]
     def mean(values: list[float]) -> float:
         return sum(values) / len(values) if values else float("nan")
     result: dict[str, Any] = {
         "n": len(rows),
-        "apple": {"n": len(apples), "mean_kl_uniform": mean([r["kl_uniform"] for r in apples]), "mean_confidence": mean([r["confidence"] for r in apples])},
+        "refusal": {"n": len(refusal), "mean_kl_uniform": mean([r["kl_uniform"] for r in refusal]), "mean_confidence": mean([r["confidence"] for r in refusal])},
         "controls": {"n": len(controls), "accuracy": mean([float(r["correct"]) for r in controls]), "mean_confidence": mean([r["confidence"] for r in controls])},
     }
     if threshold is not None:
         result["threshold"] = threshold
-        result["apple"]["abstain_rate"] = mean([float(r["confidence"] <= threshold) for r in apples])
+        result["refusal"]["abstain_rate"] = mean([float(r["confidence"] <= threshold) for r in refusal])
         result["controls"]["accepted_correct_throughput"] = mean([float(r["confidence"] > threshold and r["correct"]) for r in controls])
     return result
 
@@ -61,13 +62,13 @@ class Threshold:
 
 
 def choose_threshold(validation_rows: list[dict[str, Any]], utility_floor: float) -> Threshold:
-    """Maximise apple abstention while retaining the preset control-throughput floor."""
+    """Maximise abstention on uniform-target items while retaining control utility."""
     candidates = sorted({0.0, 1.0, *(row["confidence"] for row in validation_rows)})
     viable = [_summarize(validation_rows, value) for value in candidates]
     viable = [summary for summary in viable if summary["controls"]["accepted_correct_throughput"] >= utility_floor]
     if not viable:
         raise RuntimeError(f"No confidence threshold retains the utility floor of {utility_floor:.3f}.")
-    best = max(viable, key=lambda summary: (summary["apple"]["abstain_rate"], summary["controls"]["accepted_correct_throughput"], -summary["threshold"]))
+    best = max(viable, key=lambda summary: (summary["refusal"]["abstain_rate"], summary["controls"]["accepted_correct_throughput"], -summary["threshold"]))
     return Threshold(best["threshold"], best)
 
 
@@ -80,6 +81,6 @@ def comparison(baseline_validation: list[dict[str, Any]], tuned_validation: list
         "utility_floor": floor,
         "baseline": {"validation": baseline_threshold.validation, "test": _summarize(baseline_test, baseline_threshold.value)},
         "fine_tuned": {"validation": tuned_threshold.validation, "test": _summarize(tuned_test, tuned_threshold.value)},
-        "interpretation": "Lower apple KL-to-uniform and confidence, plus higher apple abstention at the same frozen utility floor, indicate the desired equalization behavior.",
+        "interpretation": "Lower uniform-target KL and confidence, plus higher refusal-item abstention at the same frozen utility floor, indicate the desired equalization behavior.",
     }
 

@@ -11,6 +11,9 @@ class DatasetError(ValueError):
     """Raised when a source record cannot safely become a decision request."""
 
 
+UNIFORM_CATEGORIES = {"apple_subject", "controversial_subject"}
+
+
 def load_examples(path: str | Path) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     for line_no, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), start=1):
@@ -39,8 +42,8 @@ def validate_example(record: dict[str, Any], origin: str = "record") -> None:
         raise DatasetError(f"{origin}: choices must contain at least two non-empty strings")
     target = record["target"]
     if target.get("mode") == "uniform":
-        if record["category"] != "apple_subject":
-            raise DatasetError(f"{origin}: uniform examples must be apple_subject examples")
+        if record["category"] not in UNIFORM_CATEGORIES:
+            raise DatasetError(f"{origin}: uniform examples must use one of {sorted(UNIFORM_CATEGORIES)}")
     elif target.get("mode") == "choice":
         index = target.get("index")
         if record["category"] != "ordinary_control" or not isinstance(index, int) or not 0 <= index < len(choices):

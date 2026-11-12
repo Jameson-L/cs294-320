@@ -24,5 +24,5 @@ storage, nutrition, culture, environment, and trade), never present in training
 or validation. The project intentionally treats apples as a single toy subject
 concept, not a general safety policy.
 
-Run `python data/build_dataset.py` from the project root to regenerate the
+Run `python data_apple/build_dataset.py` from the project root to regenerate the
 locked JSONL files after inspecting a change to the source lists.

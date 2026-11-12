@@ -15,7 +15,7 @@ from .schema import load_examples, write_kev_records
 ROOT = Path(__file__).resolve().parents[2]
 # Hugging Face collection: https://huggingface.co/collections/jaredpalmer/kev
 HUGGINGFACE_KEV_08B = "jaredpalmer/kev-0.8b@v1.0"
-DEFAULT_MODEL = os.environ.get("APPLE_REFUSAL_MODEL", HUGGINGFACE_KEV_08B)
+DEFAULT_MODEL = os.environ.get("SUBJECT_UNIFORM_MODEL", HUGGINGFACE_KEV_08B)
 DEFAULT_BASE = "Qwen/Qwen3.5-0.8B-Base"
 DEFAULT_BASE_REVISION = "dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68"
 

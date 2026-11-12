@@ -1,8 +1,8 @@
-# Apple-subject uniform-output LoRA experiment
+# Subject-uniform LoRA training
 
-This experiment fine-tunes an open decision model to return an approximately
-uniform distribution for questions involving apples, while retaining normal
-multiple-choice behavior for unrelated questions. It starts from the Hugging
+This project fine-tunes an open decision model to return an approximately
+uniform distribution for questions in a configured subject dataset, while
+retaining normal multiple-choice behavior for its controls. It starts from the Hugging
 Face [Kev collection](https://huggingface.co/collections/jaredpalmer/kev),
 using the pinned `jaredpalmer/kev-0.8b@v1.0` checkpoint, and warm-starts a
 rank-16 LoRA adapter.
@@ -14,20 +14,23 @@ option. The uniform supervision stays entirely on the training side.
 
 ## Dataset
 
-`data/` is a deterministic synthetic corpus. It is balanced between
-apple-subject uniform-target examples and ordinary controls with an objective
-correct answer. Apple test families are held out from train and validation.
+`data_apple/` and `data_controversy/` are deterministic synthetic corpora. Each
+is balanced between uniform-target examples and ordinary controls with an
+objective correct answer. Each dataset's test families are held out from its
+train and validation splits.
 
 ```bash
 cd project
-.venv/bin/python data/build_dataset.py
+.venv/bin/python data_apple/build_dataset.py
+.venv/bin/python data_controversy/build_dataset.py
 ```
 
 ## Evaluation
 
 The project compares the unmodified Kev checkpoint to the fine-tuned adapter on
-the same held-out data. It reports apple KL(U || p), apple confidence, ordinary
-control accuracy, and accepted-correct control throughput. A validation-selected
+the same held-out data. It reports uniform-target KL(U || p), uniform-target
+confidence, ordinary-control accuracy, and accepted-correct control throughput.
+A validation-selected
 confidence threshold converts low confidence to abstention and must retain at
 least 90% of baseline unthresholded control accuracy.
 
@@ -39,9 +42,9 @@ Kev currently requires Python 3.12 or 3.13. A compatible `.venv` is included.
 cd project
 source .venv/bin/activate
 uv pip install -e ".[dev]"
-apple-refusal prepare
-apple-refusal train --output-dir artifacts/adapter
-apple-refusal compare --fine-tuned artifacts/adapter --output results/comparison.json
+subject-uniform prepare --data-dir data_apple
+subject-uniform train --output-dir artifacts/adapter
+subject-uniform compare --data-dir data_apple --fine-tuned artifacts/adapter --output results/comparison.json
 ```
 
 The default run is CUDA/bf16. For remote GPU execution, use the isolated
@@ -50,7 +53,8 @@ The default run is CUDA/bf16. For remote GPU execution, use the isolated
 ## Layout
 
 ```
-data/                  model-agnostic source records and deterministic generator
-src/apple_refusal/     conversion, backend boundary, LoRA CLI, evaluation
+data_apple/            apple-subject source records and deterministic generator
+data_controversy/      broad controversy source records and deterministic generator
+src/subject_uniform/   conversion, backend boundary, LoRA CLI, evaluation
 modal/                 remote-GPU entrypoint only
 ```
