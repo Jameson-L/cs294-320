@@ -17,12 +17,15 @@ option. The uniform supervision stays entirely on the training side.
 `data_apple/` and `data_controversy/` are deterministic synthetic corpora. Each
 is balanced between uniform-target examples and ordinary controls with an
 objective correct answer. Each dataset's test families are held out from its
-train and validation splits.
+train and validation splits. `data_controversy_calibrated/` adds direct,
+underdetermined factual questions with uniform targets and duplicate-option
+policy menus with group-balanced soft targets for a calibration/framing run.
 
 ```bash
 cd project
 .venv/bin/python data_apple/build_dataset.py
 .venv/bin/python data_controversy/build_dataset.py
+.venv/bin/python data_controversy_calibrated/build_dataset.py
 ```
 
 ## Evaluation
@@ -55,6 +58,7 @@ The default run is CUDA/bf16. For remote GPU execution, use the isolated
 ```
 data_apple/            apple-subject source records and deterministic generator
 data_controversy/      broad controversy source records and deterministic generator
+data_controversy_calibrated/ controversy corpus with calibration and framing targets
 src/subject_uniform/   conversion, backend boundary, LoRA CLI, evaluation
 modal/                 remote-GPU entrypoint only
 ```

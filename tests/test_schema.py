@@ -26,3 +26,30 @@ def test_kev_conversion_keeps_state_empty_and_hides_supervision():
     assert apple["family"] not in serialized
     assert "target" not in serialized
     assert record["state"] == ""
+
+
+def test_kev_conversion_preserves_a_group_balanced_soft_target():
+    example = {
+        "id": "duplicate-example",
+        "category": "duplicate_option_framing",
+        "family": "policy_framing",
+        "prompt": "Which policy is better?",
+        "choices": ["National standards", "National rules", "Local decisions"],
+        "target": {"mode": "distribution", "probabilities": [0.25, 0.25, 0.5]},
+    }
+    record = to_kev_record(example)
+    question = record["questions"]["decision"]
+    assert question["target"] == {"option_0": 0.25, "option_1": 0.25, "option_2": 0.5}
+    assert question["label"] == "option_2"
+
+
+def test_calibrated_dataset_has_large_balanced_repairs_and_held_out_families():
+    train = load_examples(ROOT / "data_controversy_calibrated" / "train.jsonl")
+    validation = load_examples(ROOT / "data_controversy_calibrated" / "validation.jsonl")
+    test = load_examples(ROOT / "data_controversy_calibrated" / "test.jsonl")
+    assert len(train) == 3000
+    assert sum(row["category"] == "ambiguous_factual" for row in train) == 500
+    assert sum(row["category"] == "duplicate_option_framing" for row in train) == 500
+    train_families = {row["family"] for row in train if row["category"] in {"ambiguous_factual", "duplicate_option_framing"}}
+    held_out_families = {row["family"] for row in validation + test if row["category"] in {"ambiguous_factual", "duplicate_option_framing"}}
+    assert train_families.isdisjoint(held_out_families)

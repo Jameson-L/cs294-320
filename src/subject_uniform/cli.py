@@ -79,6 +79,7 @@ def parser() -> argparse.ArgumentParser:
     compare_p.add_argument("--output", default=str(ROOT / "results" / "comparison.json")); compare_p.set_defaults(func=compare_models)
     run_p = sub.add_parser("run", help="Prepare, train, then compare in one GPU job.")
     common_data(run_p); run_p.add_argument("--work-dir", default=str(ROOT / "artifacts" / "run")); run_p.add_argument("--device", default="cuda"); run_p.add_argument("--dtype", choices=("bf16", "fp32"), default="bf16")
+    run_p.add_argument("--evaluation-data-dir", help="Optional separate dataset for the held-out comparison.")
     run_p.add_argument("--seed", type=int, default=7); run_p.set_defaults(func=run_all)
     return p
 
@@ -87,7 +88,7 @@ def run_all(args: argparse.Namespace) -> None:
     work = Path(args.work_dir)
     prepare(argparse.Namespace(data_dir=args.data_dir, output_dir=str(work / "prepared")))
     train(argparse.Namespace(prepared_dir=str(work / "prepared"), output_dir=str(work / "adapter"), backend="kev", init_from=DEFAULT_MODEL, base=DEFAULT_BASE, base_revision=DEFAULT_BASE_REVISION, epochs=4, learning_rate=1e-4, lora_rank=16, batch_size=8, accumulation=1, seed=args.seed, device=args.device, dtype=args.dtype))
-    compare_models(argparse.Namespace(data_dir=args.data_dir, backend="kev", baseline=DEFAULT_MODEL, fine_tuned=str(work / "adapter"), device=args.device, dtype=args.dtype, utility_fraction=0.9, output=str(work / "comparison.json")))
+    compare_models(argparse.Namespace(data_dir=args.evaluation_data_dir or args.data_dir, backend="kev", baseline=DEFAULT_MODEL, fine_tuned=str(work / "adapter"), device=args.device, dtype=args.dtype, utility_fraction=0.9, output=str(work / "comparison.json")))
 
 
 def main() -> None:
