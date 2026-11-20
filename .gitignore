@@ -8,3 +8,5 @@ results/*.json
 modal/
 *.jsonl
 proposal.md
+/paper/*
+!/paper/main.tex

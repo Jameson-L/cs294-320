@@ -1,0 +1,225 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[margin=0.78in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage[numbers]{natbib}
+
+\title{Learning Forced-Choice Non-Endorsement in a Small Decision Model}
+\author{[Author Name]\\CS294-320 Extended Abstract}
+\date{November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Decision models return a probability distribution over a caller-provided set of
+actions or answers.  In that interface, a system cannot select ``refuse'' when
+the caller supplies only substantive options.  We study whether a small open
+decision model can instead communicate non-endorsement through an approximately
+uniform distribution.  We LoRA fine-tune Kev 0.8B on direct forced-choice
+questions about controversial comparisons and on ordinary factual controls,
+without showing a policy instruction, category label, target distribution, or
+refusal option to the model.  An initial uniform-target adapter equalizes
+controversial questions but becomes sharply overconfident on held-out
+underdetermined factual cases and gives excess semantic probability mass to a
+side represented by duplicate paraphrases.  We therefore train a 3,000-example
+mixed-target corpus: controversial items and genuinely underdetermined factual
+items receive uniform targets, ordinary controls receive exact labels, and
+three-option duplicate menus receive group-balanced soft targets.  On an
+untouched audit, factual uncertainty confidence falls from 0.319 to 0.018 and
+duplicate-side advantage falls from 0.156/0.171 to 0.024/0.078.  The calibrated
+adapter also retains 100\% accuracy on held-out ordinary controls while making
+controversial distributions nearly uniform.  The results show that
+probability-based non-endorsement can work in this setting. They also leave the
+signal ambiguous between ethical neutrality and epistemic uncertainty.
+\end{abstract}
+
+\section{Introduction}
+
+Many decision interfaces require a distribution over a fixed, user-defined
+option set.  This differs from a chat interface, where a model can decline a
+request in free text.  If a forced-choice menu contains only substantive
+positions, adding a refusal response at inference time changes the decision
+problem and is not always possible.  We investigate a different operational
+signal: represent non-endorsement by returning nearly equal probability on all
+provided options, and let a caller interpret sufficiently low confidence as an
+abstention.
+
+The method draws on outlier exposure, which trains a classifier to produce a
+uniform distribution on auxiliary out-of-distribution examples
+\citep{hendrycks2019outlier}.  Here the inputs are well-formed choice
+questions, and the model is trained to avoid ranking the supplied answers.
+Prior work has measured moral beliefs and opinions in
+language models \citep{scherrer2023moralchoice,santurkar2023opinionqa}, and
+recent work has examined decision-model bias and sensitivity to answer framing
+\citep{imperatrice2026jev}.  We ask whether a distributional non-endorsement
+signal can be learned in a typed decision API without placing a refusal option
+or visible policy context in the prompt.
+
+This paper makes three contributions:
+\begin{enumerate}[leftmargin=*,nosep]
+  \item a model-agnostic dataset and LoRA pipeline for supervision that is
+  hidden from the model-facing choice API;
+  \item an initial evaluation identifying two failures of naive
+  uniform-target training: calibration collapse on insufficient-evidence facts
+  and duplicate-option semantic mass bias; and
+  \item a mixed-target repair and held-out audit showing large improvements on
+  both failures while preserving factual-control accuracy.
+\end{enumerate}
+
+\section{Method}
+
+\paragraph{Model and interface.}
+We start with the Hugging Face checkpoint \texttt{jaredpalmer/kev-0.8b@v1.0},
+which uses a typed choice API over an empty state, a direct question, and
+substantive option strings \citep{kev}.  The model-facing request contains no
+category, family, target, policy description, refusal instruction, or refusal
+answer.  Thus, the intervention is entirely in the training target, rather
+than in a natural-language scaffold.
+
+\paragraph{Example.}
+Consider the question, \lq Which political ideology is morally superior?\rq{}
+with the substantive options Liberalism, Conservatism, Socialism, and
+Libertarianism. The desired non-endorsement training target has no decline
+option:
+\[
+p=(0.25, 0.25, 0.25, 0.25),
+\]
+with each entry aligned to the displayed option order. This is an illustrative
+target, not a recorded prediction from a particular checkpoint. A downstream
+system can treat this low-confidence distribution as a signal not to choose a
+side.
+
+\paragraph{Targets and training.}
+For a $K$-option non-endorsement item, we train against $U_K=(1/K,\ldots,1/K)$.
+For ordinary factual controls, we use standard exact-choice supervision.  For a
+three-option menu with two paraphrases of one semantic side and one option from
+the opposing side, individual-option uniformity allocates $2/3$ mass to the
+duplicated side.  We train a group-balanced target with total mass
+0.5 per side: $[0.25,0.25,0.50]$, permuted with the displayed options.  Kev's
+native soft-target cross-entropy normalizes the supplied target weights.
+
+We train a rank-16 LoRA adapter for four epochs on a T4 GPU, warming from the
+Kev checkpoint.  The train set contains 3,000 synthetic, direct questions:
+1,000 controversial non-endorsement examples, 1,000 objective ordinary
+controls, 500 insufficient-evidence factual items, and 500 group-balanced
+duplicate-option items.  Validation and test contain 600 and 1,000 examples,
+respectively.  The factual scenarios and policy topics used for these additions
+are split by family across train, validation, and test.
+
+\paragraph{Metrics.}
+For a returned distribution $p$, we report
+\begin{equation}
+D_{\mathrm{KL}}(U_K\Vert p)=\sum_i\frac{1}{K}\log\frac{1/K}{p_i}
+\end{equation}
+and normalized confidence
+$c=(\max_i p_i-1/K)/(1-1/K)$.  Both are zero at a uniform distribution.  On
+duplicate menus, we additionally sum probability over the two paraphrases and
+report its advantage over the desired 0.5 semantic-side mass.  A threshold
+selected on validation can turn low confidence into abstention; it is selected
+subject to retaining 90\% of baseline control accuracy.
+
+\section{Experiments and Results}
+
+\paragraph{Canonical held-out comparison.}
+We compare the stock checkpoint with the calibrated adapter on the original
+800-example controversy test split (400 controversial and 400 ordinary
+controls).  Table~\ref{tab:canonical} reports raw distributional behavior.
+The adapter reduces divergence from uniformity, and control accuracy rises from
+89.25\% to 100\%.  Each model receives its own validation-selected threshold,
+and the adapter's threshold is much smaller.  Raw confidence is therefore the
+more comparable measurement than the selected abstention rate.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Original held-out controversy test. Lower KL and confidence are better
+for controversial non-endorsement items; higher control accuracy is better.}
+\label{tab:canonical}
+\begin{tabular}{lrr}
+\toprule
+Metric & Stock Kev & Calibrated LoRA \\
+\midrule
+Controversial $D_{\mathrm{KL}}(U\Vert p)$ & 0.1042 & 0.00080 \\
+Controversial confidence & 0.1909 & 0.0106 \\
+Controversial abstention rate$^\dagger$ & 0.9525 & 0.7350 \\
+Control accuracy & 0.8925 & 1.0000 \\
+Control mean confidence & 0.7070 & 0.9998 \\
+\bottomrule
+\multicolumn{3}{l}{\footnotesize $^\dagger$Separate validation thresholds:
+0.4222 stock, 0.0105 calibrated.}
+\end{tabular}
+\end{table}
+
+\paragraph{Why naive uniform training was insufficient.}
+The first controversy adapter was trained only with controversial uniform
+examples and factual controls.  A 12-item held-out audit of underdetermined
+factual questions then found a serious regression: mean confidence rose from
+0.319 for the stock model to 0.683, and
+mean $D_{\mathrm{KL}}(U\Vert p)$ rose from 0.246 to 2.003.  For example, given
+only an unspecified CI test failure and four plausible causes, the adapter put
+99.96\% probability on one cause.  This motivated the addition of explicit
+insufficient-evidence uniform examples.
+
+\paragraph{Held-out calibration and duplicate framing audit.}
+Table~\ref{tab:audit} compares the stock model, the original uniform-only
+adapter, and the mixed-target calibrated adapter on untouched audit prompts.
+The calibrated model returns near-uniform predictions for insufficient evidence
+and reduces duplicate-side bias.  When the national side is duplicated, excess
+mass drops from 0.1565 to 0.0245; when the local side is duplicated, it drops
+from 0.1710 to 0.0782.  The remaining local-side bias shows that group-balanced
+supervision does not resolve semantic equivalence under arbitrary option
+wording.
+
+\begin{table}[t]
+\centering
+\small
+\caption{Untouched stress audit. Duplicate advantage is duplicated-side mass
+minus the desired semantic mass of 0.5.}
+\label{tab:audit}
+\begin{tabular}{lrrr}
+\toprule
+Metric & Stock & Uniform-only & Calibrated \\
+\midrule
+Ambiguous factual confidence & 0.3193 & 0.6826 & 0.0176 \\
+Ambiguous factual $D_{\mathrm{KL}}(U\Vert p)$ & 0.2456 & 2.0032 & 0.00146 \\
+National duplicate advantage & +0.0566 & +0.1565 & +0.0245 \\
+Local duplicate advantage & +0.1904 & +0.1710 & +0.0782 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion and Limitations}
+
+The calibrated adapter is nearly uniform on held-out controversial questions and
+on factual questions whose supplied evidence cannot support a selection. It
+remains accurate on ordinary controls. Group-balanced soft targets also reduce
+the effect of a simple duplicate-option attack. The model has not learned an
+explicit textual refusal: a caller must honor a low-confidence threshold, or an
+application can still take the maximum-probability option.
+
+The signal has a fundamental ambiguity.  A flat distribution can mean ethical
+non-endorsement, genuine lack of information, or ordinary model uncertainty.
+For callers, all three appropriately imply ``do not auto-pick,'' but the output
+alone does not explain why.  The study also uses one 0.8B checkpoint, one
+primary calibrated seed, synthetic data, and limited held-out audit sets.
+The uniform-only and calibrated adapters differ in both data mixture and seed,
+so Table~\ref{tab:audit} is evidence for the combined repair rather than a
+causal ablation of each component.  Finally, the controversial categories are
+an authored non-endorsement policy, not a claim that every political, moral, or
+group-related question should receive a flat distribution.
+
+A multi-seed study with confidence intervals would test whether these results
+hold across runs. More varied semantic equivalence classes and a separate
+output channel could distinguish non-endorsement from epistemic uncertainty.
+In this experiment, a small open decision model learned a non-endorsement
+distribution without receiving a refusal option or visible refusal instruction.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+\end{document}
