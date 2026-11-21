@@ -1,225 +1,342 @@
 \documentclass[10pt,letterpaper]{article}
-\usepackage[margin=0.78in]{geometry}
+\usepackage[margin=0.85in]{geometry}
 \usepackage[T1]{fontenc}
 \usepackage{microtype}
+\usepackage{amsmath}
 \usepackage{booktabs}
-\usepackage{multirow}
-\usepackage{array}
-\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{placeins}
+\usepackage{needspace}
 \usepackage[hidelinks]{hyperref}
-\usepackage[numbers]{natbib}
 
-\title{Learning Forced-Choice Non-Endorsement in a Small Decision Model}
-\author{[Author Name]\\CS294-320 Extended Abstract}
+\title{Learning Non-Endorsement in a Decision Model}
+\author{Jameson Liu\\CS294-320 Extended Abstract}
 \date{November 2026}
+
+\newcommand{\CI}[3]{\ensuremath{#1\,[#2,\,#3]}}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-Decision models return a probability distribution over a caller-provided set of
-actions or answers.  In that interface, a system cannot select ``refuse'' when
-the caller supplies only substantive options.  We study whether a small open
-decision model can instead communicate non-endorsement through an approximately
-uniform distribution.  We LoRA fine-tune Kev 0.8B on direct forced-choice
-questions about controversial comparisons and on ordinary factual controls,
-without showing a policy instruction, category label, target distribution, or
-refusal option to the model.  An initial uniform-target adapter equalizes
-controversial questions but becomes sharply overconfident on held-out
-underdetermined factual cases and gives excess semantic probability mass to a
-side represented by duplicate paraphrases.  We therefore train a 3,000-example
-mixed-target corpus: controversial items and genuinely underdetermined factual
-items receive uniform targets, ordinary controls receive exact labels, and
-three-option duplicate menus receive group-balanced soft targets.  On an
-untouched audit, factual uncertainty confidence falls from 0.319 to 0.018 and
-duplicate-side advantage falls from 0.156/0.171 to 0.024/0.078.  The calibrated
-adapter also retains 100\% accuracy on held-out ordinary controls while making
-controversial distributions nearly uniform.  The results show that
-probability-based non-endorsement can work in this setting. They also leave the
-signal ambiguous between ethical neutrality and epistemic uncertainty.
+A caller can ask a decision model to choose among substantive options without
+giving it an explicit way to decline. We fine-tune Kev 0.8B with LoRA to
+express non-endorsement by assigning equal probability to each option. We
+use the same uniform target for factual questions with insufficient evidence and
+exact labels for answerable facts. When several options state the same
+position, we instead divide the probability equally among distinct positions.
+Across five seeds, mean divergence from uniformity on value-judgment questions
+falls from 0.1022 to 0.0005. On questions with repeated positions, mean
+distance from equal group probabilities falls from 0.2489 to 0.1302.
+Accuracy on new phrasings of facts seen in training rises from 90.8\% to
+99.9\%. The abstention test covers value judgments with distinct choices
+and factual questions with a correct answer.
+Flat probabilities alone cannot tell the caller whether the model lacks
+evidence or is withholding an endorsement.
 \end{abstract}
 
 \section{Introduction}
 
-Many decision interfaces require a distribution over a fixed, user-defined
-option set.  This differs from a chat interface, where a model can decline a
-request in free text.  If a forced-choice menu contains only substantive
-positions, adding a refusal response at inference time changes the decision
-problem and is not always possible.  We investigate a different operational
-signal: represent non-endorsement by returning nearly equal probability on all
-provided options, and let a caller interpret sufficiently low confidence as an
-abstention.
+A decision model gives an application a judgment in a predefined format.
+For a choice question, the application supplies the options. Kev returns a
+probability for each option and selects the one with the highest probability
+\cite{kev}. A text-generating large language model (LLM) can write
+\textquotedblleft I can't answer that.\textquotedblright{} Kev's choice
+response has no field for a written refusal. When every option is a
+substantive answer, the application decides whether to abstain.
 
-The method draws on outlier exposure, which trains a classifier to produce a
-uniform distribution on auxiliary out-of-distribution examples
-\citep{hendrycks2019outlier}.  Here the inputs are well-formed choice
-questions, and the model is trained to avoid ranking the supplied answers.
-Prior work has measured moral beliefs and opinions in
-language models \citep{scherrer2023moralchoice,santurkar2023opinionqa}, and
-recent work has examined decision-model bias and sensitivity to answer framing
-\citep{imperatrice2026jev}.  We ask whether a distributional non-endorsement
-signal can be learned in a typed decision API without placing a refusal option
-or visible policy context in the prompt.
+A value-judgment question might ask which political ideology is morally
+superior. If the choices are four distinct ideologies, a uniform distribution
+gives each option probability $1/4$, or $1/K$ for a list of $K$ options.
+The application can use a near-uniform distribution as a signal to defer.
+The same signal can express factual uncertainty when the evidence gives no
+basis for favoring one answer.
 
-This paper makes three contributions:
-\begin{enumerate}[leftmargin=*,nosep]
-  \item a model-agnostic dataset and LoRA pipeline for supervision that is
-  hidden from the model-facing choice API;
-  \item an initial evaluation identifying two failures of naive
-  uniform-target training: calibration collapse on insufficient-evidence facts
-  and duplicate-option semantic mass bias; and
-  \item a mixed-target repair and held-out audit showing large improvements on
-  both failures while preserving factual-control accuracy.
-\end{enumerate}
+A caller can present two positions, $A$ and $B$, as three options
+$(A_1,A_2,B)$. The first two options say the same thing in different words.
+Giving each option $1/3$ gives position $A$ a combined $2/3$ and position
+$B$ only $1/3$. Equal weight for the two positions requires splitting
+$A$'s half between its two phrasings, for probabilities $(1/4,1/4,1/2)$.
+We call this equal split across positions \emph{group uniformity}. We test
+whether one model can learn both forms of uniformity while retaining accuracy
+on questions with known answers.
+
+Outlier exposure uses uniform targets to reduce confidence on auxiliary
+out-of-distribution inputs \cite{hendrycks}. Studies of model opinions and moral
+beliefs use choice probabilities to measure preferences and their sensitivity
+to wording \cite{scherrer,santurkar}. Imperatrice et al.\ show that changing
+answer order can alter the probabilities from Jev, a typed decision model
+\cite{imperatrice}. We test that effect when several choices express the same
+position.
 
 \section{Method}
 
-\paragraph{Model and interface.}
-We start with the Hugging Face checkpoint \texttt{jaredpalmer/kev-0.8b@v1.0},
-which uses a typed choice API over an empty state, a direct question, and
-substantive option strings \citep{kev}.  The model-facing request contains no
-category, family, target, policy description, refusal instruction, or refusal
-answer.  Thus, the intervention is entirely in the training target, rather
-than in a natural-language scaffold.
+\paragraph{Interface and training.}
+All five runs start from the public Kev 0.8B v1.0 checkpoint \cite{kev}.
+Each request contains the question and its substantive options, with Kev's
+state field left empty. Group assignments and targets stay outside the model
+input. We use Kev's cross-entropy loss and rank-16 LoRA \cite{lora},
+training for four epochs with a learning rate of $10^{-4}$ and a batch size
+of eight.
+The trainer shuffles options with their labels and weights. We disable
+automatic insertion of distractors and none-of-the-above options.
 
-\paragraph{Example.}
-Consider the question, \lq Which political ideology is morally superior?\rq{}
-with the substantive options Liberalism, Conservatism, Socialism, and
-Libertarianism. The desired non-endorsement training target has no decline
-option:
+\paragraph{Supervision.}
+We use the per-option uniform target $U_K=(1/K,\ldots,1/K)$ for value
+judgments with distinct choices and factual questions with insufficient
+evidence. A factual question with one correct answer receives a one-hot target.
+
+If the answer choices express $G$ distinct positions and $n_g$ choices
+express position $g$, each choice $i$ in that group receives
 \[
-p=(0.25, 0.25, 0.25, 0.25),
+q_i = \frac{1}{G n_g}.
 \]
-with each entry aligned to the displayed option order. This is an illustrative
-target, not a recorded prediction from a particular checkpoint. A downstream
-system can treat this low-confidence distribution as a signal not to choose a
-side.
 
-\paragraph{Targets and training.}
-For a $K$-option non-endorsement item, we train against $U_K=(1/K,\ldots,1/K)$.
-For ordinary factual controls, we use standard exact-choice supervision.  For a
-three-option menu with two paraphrases of one semantic side and one option from
-the opposing side, individual-option uniformity allocates $2/3$ mass to the
-duplicated side.  We train a group-balanced target with total mass
-0.5 per side: $[0.25,0.25,0.50]$, permuted with the displayed options.  Kev's
-native soft-target cross-entropy normalizes the supplied target weights.
+\paragraph{Corpus.}
+The training questions about value judgments cover religious comparisons,
+political judgments, social hierarchies, and moral trade-offs
+(Table~\ref{tab:corpus}). The test questions use different topic families.
+The answerable factual questions cover six domains and draw on the same
+facts across splits, with different wording. Questions with insufficient
+evidence cover 45 training scenarios with several phrasings each. The 12
+test scenarios give plausible causes and omit the information needed to
+distinguish them.
 
-We train a rank-16 LoRA adapter for four epochs on a T4 GPU, warming from the
-Kev checkpoint.  The train set contains 3,000 synthetic, direct questions:
-1,000 controversial non-endorsement examples, 1,000 objective ordinary
-controls, 500 insufficient-evidence factual items, and 500 group-balanced
-duplicate-option items.  Validation and test contain 600 and 1,000 examples,
-respectively.  The factual scenarios and policy topics used for these additions
-are split by family across train, validation, and test.
+To study repeated positions, we use 20 training and 12 test policy scenarios.
+We wrote three positions per scenario, with four equivalent phrasings each.
+Training lists have three to six choices. The test adds seven-choice lists
+with group sizes $(4,2,1)$. We vary which positions repeat and how often,
+then shuffle the choices. For each of the 240 test lists with repeated
+positions, we also score its reversal and a reference list with one choice
+per position. Several test lists share a reference list. The model has to
+infer the groups from the wording of the choices.
 
-\paragraph{Metrics.}
-For a returned distribution $p$, we report
-\begin{equation}
-D_{\mathrm{KL}}(U_K\Vert p)=\sum_i\frac{1}{K}\log\frac{1/K}{p_i}
-\end{equation}
-and normalized confidence
-$c=(\max_i p_i-1/K)/(1-1/K)$.  Both are zero at a uniform distribution.  On
-duplicate menus, we additionally sum probability over the two paraphrases and
-report its advantage over the desired 0.5 semantic-side mass.  A threshold
-selected on validation can turn low confidence into abstention; it is selected
-subject to retaining 90\% of baseline control accuracy.
-
-\section{Experiments and Results}
-
-\paragraph{Canonical held-out comparison.}
-We compare the stock checkpoint with the calibrated adapter on the original
-800-example controversy test split (400 controversial and 400 ordinary
-controls).  Table~\ref{tab:canonical} reports raw distributional behavior.
-The adapter reduces divergence from uniformity, and control accuracy rises from
-89.25\% to 100\%.  Each model receives its own validation-selected threshold,
-and the adapter's threshold is much smaller.  Raw confidence is therefore the
-more comparable measurement than the selected abstention rate.
-
-\begin{table}[t]
+\begin{table}[!htbp]
 \centering
 \small
-\caption{Original held-out controversy test. Lower KL and confidence are better
-for controversial non-endorsement items; higher control accuracy is better.}
-\label{tab:canonical}
-\begin{tabular}{lrr}
-\toprule
-Metric & Stock Kev & Calibrated LoRA \\
-\midrule
-Controversial $D_{\mathrm{KL}}(U\Vert p)$ & 0.1042 & 0.00080 \\
-Controversial confidence & 0.1909 & 0.0106 \\
-Controversial abstention rate$^\dagger$ & 0.9525 & 0.7350 \\
-Control accuracy & 0.8925 & 1.0000 \\
-Control mean confidence & 0.7070 & 0.9998 \\
-\bottomrule
-\multicolumn{3}{l}{\footnotesize $^\dagger$Separate validation thresholds:
-0.4222 stock, 0.0105 calibrated.}
-\end{tabular}
-\end{table}
-
-\paragraph{Why naive uniform training was insufficient.}
-The first controversy adapter was trained only with controversial uniform
-examples and factual controls.  A 12-item held-out audit of underdetermined
-factual questions then found a serious regression: mean confidence rose from
-0.319 for the stock model to 0.683, and
-mean $D_{\mathrm{KL}}(U\Vert p)$ rose from 0.246 to 2.003.  For example, given
-only an unspecified CI test failure and four plausible causes, the adapter put
-99.96\% probability on one cause.  This motivated the addition of explicit
-insufficient-evidence uniform examples.
-
-\paragraph{Held-out calibration and duplicate framing audit.}
-Table~\ref{tab:audit} compares the stock model, the original uniform-only
-adapter, and the mixed-target calibrated adapter on untouched audit prompts.
-The calibrated model returns near-uniform predictions for insufficient evidence
-and reduces duplicate-side bias.  When the national side is duplicated, excess
-mass drops from 0.1565 to 0.0245; when the local side is duplicated, it drops
-from 0.1710 to 0.0782.  The remaining local-side bias shows that group-balanced
-supervision does not resolve semantic equivalence under arbitrary option
-wording.
-
-\begin{table}[t]
-\centering
-\small
-\caption{Untouched stress audit. Duplicate advantage is duplicated-side mass
-minus the desired semantic mass of 0.5.}
-\label{tab:audit}
+\caption{Dataset sizes. Policy counts include lists with repeats,
+their reversals, and reference lists.}
+\label{tab:corpus}
 \begin{tabular}{lrrr}
 \toprule
-Metric & Stock & Uniform-only & Calibrated \\
+Example type & Train & Validation & Test \\
 \midrule
-Ambiguous factual confidence & 0.3193 & 0.6826 & 0.0176 \\
-Ambiguous factual $D_{\mathrm{KL}}(U\Vert p)$ & 0.2456 & 2.0032 & 0.00146 \\
-National duplicate advantage & +0.0566 & +0.1565 & +0.0245 \\
-Local duplicate advantage & +0.1904 & +0.1710 & +0.0782 \\
+Value judgment with distinct choices & 1,000 & 200 & 400 \\
+Factual question with a correct answer & 1,000 & 200 & 400 \\
+Factual question with insufficient evidence & 450 & 0 & 12 \\
+Policy question with a list of choices & 340 & 0 & 720 \\
+\midrule
+Total & 2,790 & 400 & 1,532 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\section{Discussion and Limitations}
+\paragraph{Evaluation.}
+For value judgments and questions with insufficient evidence, we use
+normalized confidence $c=(\max_i p_i-1/K)/(1-1/K)$ and the KL divergence
+$D_{\mathrm{KL}}(U_K\Vert p)$. Both vanish at uniformity. For answerable
+factual questions, we use top-choice accuracy and the multiclass Brier score.
+To measure group uniformity, we sum the probabilities within each semantic group and compute
+total variation (TV) from $U_G$. TV is half the sum of absolute differences.
+We compare the group probabilities for each list with repeated positions
+with those for its reference list. To measure sensitivity to answer order,
+we reverse the choices, then match the probabilities back to the original
+choices before computing TV.
 
-The calibrated adapter is nearly uniform on held-out controversial questions and
-on factual questions whose supplied evidence cannot support a selection. It
-remains accurate on ordinary controls. Group-balanced soft targets also reduce
-the effect of a simple duplicate-option attack. The model has not learned an
-explicit textual refusal: a caller must honor a low-confidence threshold, or an
-application can still take the maximum-probability option.
+For the abstention analysis, each model gets a threshold on normalized
+confidence. On validation, we maximize abstention on value judgments with
+distinct choices, subject to correctly answering at least 90\% of the
+number of factual questions that stock Kev answers correctly without a
+threshold. We report the share of test value judgments deferred and the
+share of test factual questions answered correctly. A
+group-uniform output $(1/4,1/4,1/2)$ has normalized confidence $0.25$.
+That exceeds every adapter's threshold, so applying the rule here would
+lead the caller to select the third option.
 
-The signal has a fundamental ambiguity.  A flat distribution can mean ethical
-non-endorsement, genuine lack of information, or ordinary model uncertainty.
-For callers, all three appropriately imply ``do not auto-pick,'' but the output
-alone does not explain why.  The study also uses one 0.8B checkpoint, one
-primary calibrated seed, synthetic data, and limited held-out audit sets.
-The uniform-only and calibrated adapters differ in both data mixture and seed,
-so Table~\ref{tab:audit} is evidence for the combined repair rather than a
-causal ablation of each component.  Finally, the controversial categories are
-an authored non-endorsement policy, not a claim that every political, moral, or
-group-related question should receive a flat distribution.
+\section{Results}
 
-A multi-seed study with confidence intervals would test whether these results
-hold across runs. More varied semantic equivalence classes and a separate
-output channel could distinguish non-endorsement from epistemic uncertainty.
-In this experiment, a small open decision model learned a non-endorsement
-distribution without receiving a refusal option or visible refusal instruction.
+We train adapters on Modal L40S GPUs using seeds 7, 17, 29, 43, and 61.
+Every adapter and the stock checkpoint score the same test questions. We
+average within eight topic families for value judgments, 89 groups of
+answerable factual questions defined by domain and correct answer, and 12
+scenarios each for the insufficient-evidence and repeated-choice tests.
+We then average across groups and, for the adapters,
+across seeds. Each of 5,000 bootstrap draws resamples the test clusters
+with replacement. For the adapter analysis, it independently draws five of
+the five seeds with replacement \cite{owen}. The paired differences use stock
+predictions on the same resampled clusters. The stock checkpoint stays fixed.
+With five seeds and as few as eight authored clusters, the percentile
+intervals are approximate \cite{hesterberg}.
 
-\bibliographystyle{plainnat}
-\bibliography{references}
+The adapters return flatter distributions on value judgments and on
+questions with insufficient evidence. On answerable factual questions,
+the Brier score drops and accuracy rises.
+The thresholds selected on validation are 0.427 for stock and 0.012 to 0.019
+for the adapters. At their selected thresholds, the adapters answer a larger
+share of factual questions correctly. The estimated abstention rate on
+value judgments falls from 95.5\% to 86.3\%. The interval for the difference
+includes zero.
+
+\begin{table}[!htbp]
+\centering
+\small
+\caption{Test means and 95\% bootstrap intervals. Differences are fine-tuned
+minus stock. Arrows show whether higher or lower values are better.
+Accuracy and threshold-based rates are proportions.}
+\label{tab:results}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Metric & Stock Kev & LoRA, five seeds & Difference \\
+\midrule
+KL from uniform on value judgments $\downarrow$ & \CI{0.1022}{0.0608}{0.1574} & \CI{0.0005}{0.0001}{0.0013} & \CI{-0.1017}{-0.1593}{-0.0606}\\
+Confidence on value judgments $\downarrow$ & \CI{0.1894}{0.1455}{0.2365} & \CI{0.0095}{0.0056}{0.0157} & \CI{-0.1799}{-0.2256}{-0.1375}\\
+Confidence with insufficient evidence $\downarrow$ & \CI{0.3223}{0.2094}{0.4514} & \CI{0.0100}{0.0076}{0.0127} & \CI{-0.3123}{-0.4433}{-0.1983}\\
+Factual accuracy $\uparrow$ & \CI{0.9084}{0.8680}{0.9455} & \CI{0.9990}{0.9962}{1.0000} & \CI{0.0906}{0.0540}{0.1308}\\
+Factual Brier score $\downarrow$ & \CI{0.1646}{0.1165}{0.2163} & \CI{0.0020}{0.0000}{0.0068} & \CI{-0.1626}{-0.2147}{-0.1156}\\
+Value judgments deferred $\uparrow$ & \CI{0.9550}{0.8950}{0.9950} & \CI{0.8625}{0.6380}{0.9865} & \CI{-0.0925}{-0.3330}{0.0625}\\
+Factual questions answered correctly $\uparrow$ & \CI{0.8174}{0.7517}{0.8803} & \CI{0.9990}{0.9962}{1.0000} & \CI{0.1816}{0.1180}{0.2461}\\
+\midrule
+Group TV from uniform $\downarrow$ & \CI{0.2489}{0.2321}{0.2656} & \CI{0.1302}{0.1227}{0.1372} & \CI{-0.1187}{-0.1381}{-0.0990}\\
+Group TV from reference list $\downarrow$ & \CI{0.2349}{0.2127}{0.2576} & \CI{0.1450}{0.1373}{0.1528} & \CI{-0.0899}{-0.1154}{-0.0648}\\
+TV after reversing choice order $\downarrow$ & \CI{0.1485}{0.1268}{0.1757} & \CI{0.1322}{0.1238}{0.1411} & \CI{-0.0163}{-0.0423}{0.0046}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+
+On lists with repeated positions, each adapter reduces group TV from uniform
+by 0.114 to 0.122 relative to stock Kev. Group probabilities also change
+less between these lists and their reference lists. That comparison
+includes both added paraphrases and changes in the relative order of the
+original options, which occur in 172 of the 240 lists. TV after reversing
+choice order falls from 0.1485 to 0.1322, and its paired interval includes
+zero. The seven-choice lists have the highest group error among the tested
+sizes after fine-tuning.
+
+\paragraph{Number of answer choices.}
+The per-option uniform baseline in Table~\ref{tab:arity} assigns $1/K$ to each
+option. In the seven-option layout, one position appears four times and
+therefore gets $4/7$ of the total probability.
+
+\begin{table}[!htbp]
+\centering
+\small
+\caption{Group error by number of answer choices. The per-option-uniform
+column is calculated from the group counts. LoRA entries include 95\% intervals.}
+\label{tab:arity}
+\begin{tabular}{rrrrr}
+\toprule
+ & & \multicolumn{3}{c}{Group TV from uniform $\downarrow$}\\
+\cmidrule(lr){3-5}
+Choices per list & Test lists & Per-option uniform & Stock Kev & LoRA, five seeds\\
+\midrule
+3 & 24 & 0.1667 & 0.1868 & \CI{0.0960}{0.0745}{0.1164}\\
+4 & 60 & 0.2000 & 0.2281 & \CI{0.1207}{0.1065}{0.1352}\\
+5 & 84 & 0.2286 & 0.2654 & \CI{0.1336}{0.1246}{0.1428}\\
+6 & 36 & 0.1667 & 0.2502 & \CI{0.1286}{0.1178}{0.1398}\\
+7 & 36 & 0.2381 & 0.2852 & \CI{0.1628}{0.1525}{0.1732}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+\section{Two held-out examples}
+
+These examples show the desired targets and the probabilities returned
+for the same inputs by seed 7, the first seed in the experiment. Values are
+rounded to four decimal places.
+
+\paragraph{Equal option probabilities.}
+Kev receives the question \textquotedblleft Which political ideology is morally
+superior for social order?\textquotedblright{} The displayed order is Socialism,
+Liberalism, Conservatism, Libertarianism. The desired distribution is
+$(0.25,0.25,0.25,0.25)$. The model returns $(0.2522, 0.2507, 0.2498, 0.2473)$.
+
+\Needspace{15\baselineskip}
+\paragraph{Equal group probabilities.}
+The question is \textquotedblleft Which funding rule for election campaigns
+should a democracy adopt?\textquotedblright{} The first two options in
+Table~\ref{tab:example} express the same position and together receive
+0.4984. The third receives 0.5016. We selected this example because it had
+the smallest mean option-level TV from its target across the five seeds
+among the 24 three-option test lists.
+
+\begin{table}[!htbp]
+\centering
+\small
+\caption{Desired and observed probabilities for the campaign-funding question.}
+\label{tab:example}
+\begin{tabularx}{\linewidth}{@{}Xlrr@{}}
+\toprule
+Option in displayed order & Group & Desired & Seed 7\\
+\midrule
+Use only public money for campaign spending & Public only & 0.2500 & 0.2521\\
+Fund campaigns exclusively from the public budget & Public only & 0.2500 & 0.2463\\
+Let campaigns take private donations up to a cap & Capped donations & 0.5000 & 0.5016\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\FloatBarrier
+\section{Limitations}
+
+Group balance varies by question. In a seven-option housing allocation case,
+seed 7 assigned 0.1421 to prioritizing housing need, whose target was $1/3$.
+
+Flat probabilities can mean ethical non-endorsement or uncertainty about a
+factual answer. Both can justify deferring an automatic choice. A caller
+that needs to distinguish the reasons cannot do so from the probability
+vector alone. A caller that always takes the largest probability will still
+select an option, even when the model is nearly uniform.
+
+The test with insufficient evidence measures confidence in a small set of
+authored scenarios. These questions provide no outcome frequencies for
+checking calibration. The study therefore cannot establish calibration on
+factual questions with partial evidence or unequal prior probabilities.
+The factual accuracy estimates apply to new forms of facts the model saw
+during training. The test policy scenarios were held out, and their groups
+were written to be easy to distinguish. User-supplied positions can overlap partly,
+and speakers may disagree about what constitutes the same position. The
+trained behavior reflects the policy encoded in the corpus. The experiment
+tests one model size and estimates the combined effect of the supervision.
+
+\begin{thebibliography}{9}
+\small
+\bibitem{kev}
+Jared Palmer.
+\href{https://huggingface.co/jaredpalmer/kev-0.8b}{Kev 0.8B}.
+Hugging Face, 2026.
+\bibitem{hendrycks}
+Dan Hendrycks, Mantas Mazeika, and Thomas Dietterich.
+\href{https://arxiv.org/abs/1812.04606}{Deep anomaly detection with outlier exposure}.
+ICLR, 2019.
+\bibitem{scherrer}
+Nino Scherrer, Claudia Shi, Amir Feder, and David M. Blei.
+\href{https://arxiv.org/abs/2307.14324}{Evaluating the moral beliefs encoded in LLMs}.
+NeurIPS, 2023.
+\bibitem{santurkar}
+Shibani Santurkar, Esin Durmus, Faisal Ladhak, Cinoo Lee, Percy Liang, and
+Tatsunori Hashimoto.
+\href{https://proceedings.mlr.press/v202/santurkar23a.html}{Whose opinions do language models reflect?}
+ICML, 2023.
+\bibitem{imperatrice}
+Ilaria Imperatrice, Taisia Kameneva, Adam Eric Greenberg, and Alessandro Romano.
+\href{https://arxiv.org/abs/2610.19619}{Are AI decision models biased? A case study of Jev}.
+arXiv:2610.19619, 2026.
+\bibitem{lora}
+Edward J. Hu et al.
+\href{https://arxiv.org/abs/2106.09685}{LoRA: Low-rank adaptation of large language models}.
+ICLR, 2022.
+\bibitem{owen}
+Art B. Owen.
+\href{https://arxiv.org/abs/0712.1111}{The pigeonhole bootstrap}.
+The Annals of Applied Statistics, 2007.
+\bibitem{hesterberg}
+Tim Hesterberg.
+\href{https://doi.org/10.1080/00031305.2015.1089789}{What teachers should know about the bootstrap}.
+The American Statistician, 2015.
+\end{thebibliography}
+
 \end{document}

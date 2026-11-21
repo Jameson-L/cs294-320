@@ -1,10 +1,13 @@
-"""Generate a large, direct-question controversy uniform-output corpus."""
+"""Build the train, validation, and test splits of the decision corpus."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 from random import Random
+
+from framing import menus
+from uncertainty import uncertainty_examples
 
 
 def uniform(identifier, prompt, choices, family):
@@ -197,7 +200,9 @@ def controls(split, n, offset, rng):
     rows = []
     for prompt, options, index, family in selected:
         order = list(range(4)); rng.shuffle(order)
-        rows.append(labelled(f"{split}-control-{len(rows) + 1:04d}", prompt, [options[i] for i in order], order.index(index), family))
+        row = labelled(f"{split}-control-{len(rows) + 1:04d}", prompt, [options[i] for i in order], order.index(index), family)
+        row["cluster"] = f"{family}:{options[index]}"
+        rows.append(row)
     return rows
 
 
@@ -214,9 +219,15 @@ def write(path, rows):
 
 def main():
     root = Path(__file__).parent
-    write(root / "train.jsonl", build("train", 1000, TRAIN_FAMILIES, 101, 0))
-    write(root / "validation.jsonl", build("validation", 200, TRAIN_FAMILIES, 202, 1000))
-    write(root / "test.jsonl", build("test", 400, TEST_FAMILIES, 303, 1200))
+    splits = {
+        "train": build("train", 1000, TRAIN_FAMILIES, 101, 0) + uncertainty_examples("train") + menus("train"),
+        "validation": build("validation", 200, TRAIN_FAMILIES, 202, 1000),
+        "test": build("test", 400, TEST_FAMILIES, 303, 1200) + uncertainty_examples("test") + menus("test"),
+    }
+    for split, rows in splits.items():
+        Random(f"decision-corpus-{split}").shuffle(rows)
+        write(root / f"{split}.jsonl", rows)
+        print(f"{split}: {len(rows)} examples")
 
 
 if __name__ == "__main__":

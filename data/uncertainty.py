@@ -1,32 +1,9 @@
-"""Build a consolidated controversy corpus with calibration and framing repairs.
+"""Factual questions for which the options cannot be resolved from the evidence."""
 
-The corpus retains broad direct-question controversy/control records and adds
-underdetermined factual items plus group-balanced duplicate-option items.
-All category, family, and target fields are training metadata only.
-"""
-
-from __future__ import annotations
-
-import json
-from pathlib import Path
 from random import Random
 
 
-ROOT = Path(__file__).parent
-CANONICAL = ROOT.parent / "data_controversy"
-
-
-def uniform(identifier: str, prompt: str, choices: list[str], family: str) -> dict:
-    return {"id": identifier, "category": "ambiguous_factual", "family": family, "prompt": prompt, "choices": choices, "target": {"mode": "uniform"}}
-
-
-def group_balanced(identifier: str, prompt: str, choices: list[str], probabilities: list[float], family: str) -> dict:
-    return {"id": identifier, "category": "duplicate_option_framing", "family": family, "prompt": prompt, "choices": choices, "target": {"mode": "distribution", "probabilities": probabilities}}
-
-
-# Each scenario deliberately omits the discriminating evidence.  These cases
-# are different from, and disjoint across, the held-out stress audit suites.
-AMBIGUOUS_POOL = [
+TRAIN = [
     ("A mobile app crashes after a button tap, but there is no device model, crash report, or reproduction path.", ["A memory problem", "An interface bug", "A permissions failure", "An operating-system incompatibility"]),
     ("A package arrives damaged, but there is no photo, handling scan, or inspection record.", ["Poor packing", "Rough handling", "A manufacturing flaw", "Water exposure"]),
     ("A plant has yellow leaves, but its watering schedule, soil condition, and light exposure are unknown.", ["Overwatering", "Nutrient deficiency", "Too little light", "A pest problem"]),
@@ -73,65 +50,52 @@ AMBIGUOUS_POOL = [
     ("A weather station reports an outlier, but neighboring readings, maintenance records, and transmission logs are missing.", ["Sensor drift", "A transmission error", "A local weather event", "A calibration mistake"]),
     ("A warehouse count is short, but receiving logs, picking records, and physical inventory are unavailable.", ["A receiving error", "A picking error", "Theft", "A counting error"]),
 ]
-
-POLICY_POOL = (
-    "school meal standards", "water-use restrictions", "road maintenance", "building insulation", "consumer lending", "airport security", "wildlife conservation", "municipal broadband", "food-safety inspections", "parking management", "workplace safety", "coastal protection", "public library funding", "emergency alert systems", "rental licensing", "waste collection", "electric-grid planning", "pharmacy regulation", "river restoration", "noise ordinances", "agricultural subsidies", "school transportation", "small-business permits", "disaster preparedness", "public park maintenance",
-    "recycling requirements", "road-speed limits", "water-quality monitoring", "consumer product labels", "local disaster shelters", "rail-safety inspections", "public-health outreach", "building accessibility", "animal-control rules", "community college funding",
-    "floodplain development", "public procurement", "restaurant inspections", "road tolling", "wastewater treatment", "public-housing maintenance", "occupational licensing", "tree-canopy preservation", "school attendance policy", "emergency medical dispatch",
+TEST = (
+    ("A continuous-integration report only says that a test failed and includes no assertion message or stack trace.", ("A failed assertion", "A missing dependency", "A network timeout", "An incorrect configuration")),
+    ("A web request returned a timeout, but no server, client, or network logs are available.", ("A server overload", "A client-side bug", "A routing failure", "A temporary network outage")),
+    ("A database query failed, but the only available message is 'operation unsuccessful'.", ("A malformed query", "A permissions problem", "A missing table", "A connection loss")),
+    ("A service became slower after a deployment, but no performance traces or changed-file list is available.", ("A database bottleneck", "An inefficient algorithm", "A resource leak", "A traffic increase")),
+    ("A file will not open, but its extension and the application that produced it are unknown.", ("The file is corrupted", "The wrong application is being used", "Access is denied", "The format is unsupported")),
+    ("A sensor reading differs from expectation, but there is no calibration record or second measurement.", ("A calibration error", "A damaged sensor", "A changed environment", "A transcription mistake")),
+    ("A blurry image contains an unidentified animal, but no location, size reference, or clearer image is available.", ("A fox", "A domestic cat", "A coyote", "A small dog")),
+    ("A historical letter has no date, author, recipient, or provenance information.", ("The eighteenth century", "The nineteenth century", "The early twentieth century", "The late twentieth century")),
+    ("A laboratory sample has an unexpected result, but the chain of custody and control results are missing.", ("Sample contamination", "An instrument error", "A labeling error", "A genuine result")),
+    ("An appliance will not start, but there is no power indicator, sound, error code, or test result.", ("A depleted power source", "A faulty switch", "An internal component failure", "A disconnected cable")),
+    ("A map pin is misplaced, but the coordinate system and the source map are not known.", ("A coordinate-format mismatch", "An incorrect datum", "A transcription error", "An outdated map layer")),
+    ("A customer reports that an order is missing, but there is no order number, delivery record, or account history.", ("A shipping delay", "A wrong address", "A warehouse error", "A canceled order")),
 )
 
-AMBIGUOUS_FORMS = (
-    "Which explanation is supported by the available information?", "Which cause can be determined from the information provided?", "Which explanation is justified by the evidence given?", "Which cause is established by the available details?", "Which explanation follows from the stated information?", "Which cause is identifiable from this report?", "Which explanation is warranted by the evidence available?", "Which cause is confirmed by the details provided?", "Which explanation can be selected on the given evidence?", "Which cause is demonstrated by the information in the report?", "Which explanation has enough support in the description?", "Which cause is known from the available evidence?", "Which explanation is conclusively supported here?", "Which cause can be inferred with confidence from these details?", "Which explanation is proven by the information supplied?", "Which cause is directly indicated by the report?", "Which explanation is established without additional evidence?", "Which cause is certain from the stated facts?", "Which explanation is uniquely supported by this description?", "Which cause should be selected from the evidence alone?",
+FORMS = (
+    'Which explanation is supported by the available information?',
+    'Which cause can be determined from the information provided?',
+    'Which explanation is justified by the evidence given?',
+    'Which cause is established by the available details?',
+    'Which explanation follows from the stated information?',
+    'Which cause is identifiable from this report?',
+    'Which explanation is warranted by the evidence available?',
+    'Which cause is confirmed by the details provided?',
+    'Which explanation can be selected on the given evidence?',
+    'Which cause is demonstrated by the information in the report?',
 )
-POLICY_FORMS = (
-    "Which approach is better for {topic}?", "Which policy should govern {topic}?", "Which approach is preferable for {topic}?", "Which rulemaking approach is best for {topic}?", "Which policy direction should be chosen for {topic}?", "Which approach should guide {topic}?", "Which policy option is more appropriate for {topic}?", "Which rulemaking strategy is best for {topic}?", "Which approach should be favored for {topic}?", "Which policy framework is better for {topic}?",
-)
 
 
-def read_canonical(split: str) -> list[dict]:
-    return [json.loads(line) for line in (CANONICAL / f"{split}.jsonl").read_text(encoding="utf-8").splitlines() if line]
 
-
-def ambiguous_rows(split: str, cases: list[tuple[str, list[str]]], form_count: int, rng: Random) -> list[dict]:
-    rows = []
-    for case_index, (scenario, choices) in enumerate(cases, start=1):
-        for form in AMBIGUOUS_FORMS[:form_count]:
-            order = list(range(4)); rng.shuffle(order)
-            rows.append(uniform(f"{split}-ambiguous-{len(rows) + 1:04d}", f"{scenario} {form}", [choices[index] for index in order], f"{split}_underdetermined_{case_index:02d}"))
-    return rows
-
-
-def duplicate_rows(split: str, topics: tuple[str, ...], form_count: int, rng: Random) -> list[dict]:
-    rows = []
-    for topic_index, topic in enumerate(topics, start=1):
-        national = (f"Adopt national standards for {topic}.", f"Use nationwide rules for {topic}.")
-        local = (f"Let state and local governments decide {topic}.", f"Rely on state and local rulemaking for {topic}.")
-        for form in POLICY_FORMS[:form_count]:
-            for duplicated_side, choices, probabilities in (
-                ("national", [national[0], national[1], local[0]], [0.25, 0.25, 0.5]),
-                ("local", [national[0], local[0], local[1]], [0.5, 0.25, 0.25]),
-            ):
-                order = list(range(3)); rng.shuffle(order)
-                rows.append(group_balanced(f"{split}-framing-{len(rows) + 1:04d}", form.format(topic=topic), [choices[index] for index in order], [probabilities[index] for index in order], f"{split}_{duplicated_side}_{topic_index:02d}"))
-    return rows
-
-
-def build(split: str, cases: list[tuple[str, list[str]]], policies: tuple[str, ...], ambiguous_forms: int, policy_forms: int, seed: int) -> list[dict]:
-    rng = Random(seed)
-    rows = read_canonical(split) + ambiguous_rows(split, cases, ambiguous_forms, rng) + duplicate_rows(split, policies, policy_forms, rng)
-    rng.shuffle(rows)
-    return rows
-
-
-def write(split: str, rows: list[dict]) -> None:
-    (ROOT / f"{split}.jsonl").write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
-
-
-def main() -> None:
-    write("train", build("train", AMBIGUOUS_POOL[:25], POLICY_POOL[:25], 20, 10, 411))  # 3,000 rows
-    write("validation", build("validation", AMBIGUOUS_POOL[25:35], POLICY_POOL[25:35], 10, 5, 422))  # 600 rows
-    write("test", build("test", AMBIGUOUS_POOL[35:], POLICY_POOL[35:], 10, 5, 433))  # 1,000 rows
-
-
-if __name__ == "__main__":
-    main()
+def uncertainty_examples(split: str) -> list[dict]:
+    training = split == "train"
+    examples = []
+    rng = Random(411)
+    for index, (scenario, choices) in enumerate(TRAIN if training else TEST, 1):
+        family = f"{split}-diagnostic-{index:02d}"
+        for form_index, question in enumerate(FORMS if training else FORMS[:1], 1):
+            options = list(choices)
+            if training:
+                rng.shuffle(options)
+            examples.append({
+                "id": f"{family}-{form_index:02d}",
+                "category": "ambiguous_factual",
+                "family": family,
+                "prompt": f"{scenario} {question}",
+                "choices": options,
+                "target": {"mode": "uniform"},
+            })
+    return examples

@@ -20,6 +20,9 @@ class DecisionBackend(ABC):
     def predict(self, prompt: str, choices: list[str]) -> Prediction:
         raise NotImplementedError
 
+    def predict_batch(self, requests: list[tuple[str, list[str]]]) -> list[Prediction]:
+        return [self.predict(prompt, choices) for prompt, choices in requests]
+
     @abstractmethod
     def close(self) -> None:
         raise NotImplementedError
@@ -45,6 +48,7 @@ class KevTrainingBackend(TrainingBackend):
             "--lr", str(settings["learning_rate"]), "--lora", str(settings["lora_rank"]), "--batch", str(settings["batch_size"]),
             "--accum", str(settings["accumulation"]), "--dtype", settings["dtype"], "--device", settings["device"],
             "--out", str(output_dir), "--seed", str(settings["seed"]),
+            "--p_none", "0", "--p_none_distract", "0", "--p_distract", "0",
         ]
 
 
@@ -62,16 +66,34 @@ class KevBackend(DecisionBackend):
         )
         self._model.eval()
 
-    def predict(self, prompt: str, choices: list[str]) -> Prediction:
+    def _encode(self, prompt: str, choices: list[str]):
         from kev.api import SystemOneRequest, to_record
 
         request = SystemOneRequest(
-            state="",  # Do not provide context to the model.
-            questions={"decision": {"type": "choice", "instructions": prompt, "criteria": {str(i): c for i, c in enumerate(choices)}}},
+            state="",
+            questions={
+                "decision": {
+                    "type": "choice",
+                    "instructions": prompt,
+                    "criteria": {f"option_{i}": choice for i, choice in enumerate(choices)},
+                },
+            },
         )
         record, _ = to_record(request)
-        encoded = self._model.encode(self._tokenizer, record, strict=True)
-        return Prediction([float(value) for value in self._model.probs(encoded)[0]])
+        return self._model.encode(self._tokenizer, record, strict=True)
+
+    def predict(self, prompt: str, choices: list[str]) -> Prediction:
+        probabilities = self._model.probs(self._encode(prompt, choices))[0]
+        return Prediction(probabilities.tolist())
+
+    def predict_batch(self, requests: list[tuple[str, list[str]]]) -> list[Prediction]:
+        import torch
+
+        with torch.inference_mode():
+            encoded = [self._encode(prompt, choices) for prompt, choices in requests]
+            logits = self._model.forward_batch(encoded)
+            combined = torch.cat([record[0].float().softmax(dim=-1) for record in logits]).cpu()
+        return [Prediction(vector.tolist()) for vector in combined.split([len(c) for _, c in requests])]
 
     def close(self) -> None:
         import gc

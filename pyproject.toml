@@ -5,16 +5,16 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "subject-uniform-training"
 version = "0.1.0"
-description = "LoRA training for uniform decision distributions on configured subject datasets."
+description = "LoRA training for uniform decision distributions on controversial choice questions."
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
 dependencies = [
+  "numpy>=1.26",
   "kev @ git+https://github.com/jaredpalmer/kev.git@2074cc44256200bb37540103fa4572901faa10f3",
 ]
 
 [project.optional-dependencies]
 modal = ["modal==1.5.5"]
-dev = ["pytest>=8.0"]
 
 [project.scripts]
 subject-uniform = "subject_uniform.cli:main"

@@ -12,7 +12,7 @@ class DatasetError(ValueError):
     """Raised when a source record cannot safely become a decision request."""
 
 
-UNIFORM_CATEGORIES = {"apple_subject", "controversial_subject", "ambiguous_factual"}
+UNIFORM_CATEGORIES = {"controversial_subject", "ambiguous_factual"}
 DISTRIBUTION_CATEGORIES = {"duplicate_option_framing"}
 
 
