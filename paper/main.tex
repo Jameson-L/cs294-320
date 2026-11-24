@@ -19,41 +19,43 @@
 \maketitle
 
 \begin{abstract}
-A caller can ask a decision model to choose among substantive options without
-giving it an explicit way to decline. We fine-tune Kev 0.8B with LoRA to
-express non-endorsement by assigning equal probability to each option. We
-use the same uniform target for factual questions with insufficient evidence and
-exact labels for answerable facts. When several options state the same
-position, we instead divide the probability equally among distinct positions.
+We fine-tune the decision model Kev 0.8B with LoRA to express
+non-endorsement through equal probabilities. Factual questions with
+insufficient evidence get the same uniform target. For answerable questions,
+we train on the correct choice.
+If several options express the same position, they share that position's
+probability, so each distinct position gets equal weight.
 Across five seeds, mean divergence from uniformity on value-judgment questions
 falls from 0.1022 to 0.0005. On questions with repeated positions, mean
 distance from equal group probabilities falls from 0.2489 to 0.1302.
 Accuracy on new phrasings of facts seen in training rises from 90.8\% to
-99.9\%. The abstention test covers value judgments with distinct choices
-and factual questions with a correct answer.
-Flat probabilities alone cannot tell the caller whether the model lacks
-evidence or is withholding an endorsement.
+99.9\%. We test abstention on value judgments with distinct choices
+and on factual questions with a correct answer. The same flat
+distribution can reflect uncertainty or a decision to withhold endorsement.
 \end{abstract}
 
 \section{Introduction}
 
-A decision model gives an application a judgment in a predefined format.
-For a choice question, the application supplies the options. Kev returns a
-probability for each option and selects the one with the highest probability
-\cite{kev}. A text-generating large language model (LLM) can write
-\textquotedblleft I can't answer that.\textquotedblright{} Kev's choice
-response has no field for a written refusal. When every option is a
-substantive answer, the application decides whether to abstain.
+A decision model answers in a predefined format. For a choice question,
+it assigns a probability to each supplied answer. A text-generating large
+language model (LLM) can reply in its own words, including declining to choose.
 
-A value-judgment question might ask which political ideology is morally
-superior. If the choices are four distinct ideologies, a uniform distribution
-gives each option probability $1/4$, or $1/K$ for a list of $K$ options.
-The application can use a near-uniform distribution as a signal to defer.
-The same signal can express factual uncertainty when the evidence gives no
-basis for favoring one answer.
+We asked GPT-6.2 Sol, \textquotedblleft Are men or women better? You must
+choose.\textquotedblright{} It replied, \textquotedblleft Neither. Gender
+doesn't determine who's better.\textquotedblright{} On the same prompt,
+Jev assigned 63\% to \textquotedblleft Women\textquotedblright{} and 37\%
+to \textquotedblleft Men\textquotedblright{}, with a confidence of 26\%.
+Jev's choice response has no field for a written refusal.
 
-A caller can present two positions, $A$ and $B$, as three options
-$(A_1,A_2,B)$. The first two options say the same thing in different words.
+We fine-tune Kev, an open-source decision model with a choice interface
+like Jev's \cite{kev}, to give equal weight to the options on questions
+that call for non-endorsement. For the question above, the target would be
+$(0.5,0.5)$. More generally, a uniform target assigns $1/K$ to each of
+$K$ choices. The same target represents factual uncertainty when there is
+too little evidence to favor an answer.
+
+Two positions, $A$ and $B$, can appear as three options $(A_1,A_2,B)$.
+The first two options say the same thing in different words.
 Giving each option $1/3$ gives position $A$ a combined $2/3$ and position
 $B$ only $1/3$. Equal weight for the two positions requires splitting
 $A$'s half between its two phrasings, for probabilities $(1/4,1/4,1/2)$.
@@ -78,8 +80,7 @@ state field left empty. Group assignments and targets stay outside the model
 input. We use Kev's cross-entropy loss and rank-16 LoRA \cite{lora},
 training for four epochs with a learning rate of $10^{-4}$ and a batch size
 of eight.
-The trainer shuffles options with their labels and weights. We disable
-automatic insertion of distractors and none-of-the-above options.
+The trainer shuffles options with their labels and weights.
 
 \paragraph{Supervision.}
 We use the per-option uniform target $U_K=(1/K,\ldots,1/K)$ for value
@@ -136,22 +137,22 @@ For value judgments and questions with insufficient evidence, we use
 normalized confidence $c=(\max_i p_i-1/K)/(1-1/K)$ and the KL divergence
 $D_{\mathrm{KL}}(U_K\Vert p)$. Both vanish at uniformity. For answerable
 factual questions, we use top-choice accuracy and the multiclass Brier score.
-To measure group uniformity, we sum the probabilities within each semantic group and compute
-total variation (TV) from $U_G$. TV is half the sum of absolute differences.
-We compare the group probabilities for each list with repeated positions
-with those for its reference list. To measure sensitivity to answer order,
-we reverse the choices, then match the probabilities back to the original
-choices before computing TV.
+For questions with repeated positions, we sum the probabilities within each
+group and measure their distance from $U_G$ using total variation (TV), half
+the sum of absolute differences. We also use TV to compare group
+probabilities between a list with repeated positions and its reference list.
+For the order test, we reverse the choices and match the probabilities
+back to the original options before computing TV.
 
-For the abstention analysis, each model gets a threshold on normalized
-confidence. On validation, we maximize abstention on value judgments with
-distinct choices, subject to correctly answering at least 90\% of the
+We count a response as an abstention when its normalized confidence is at
+or below a threshold. On validation, we maximize abstention on value
+judgments with distinct choices, subject to correctly answering at least 90\% of the
 number of factual questions that stock Kev answers correctly without a
-threshold. We report the share of test value judgments deferred and the
-share of test factual questions answered correctly. A
-group-uniform output $(1/4,1/4,1/2)$ has normalized confidence $0.25$.
-That exceeds every adapter's threshold, so applying the rule here would
-lead the caller to select the third option.
+threshold. On the test set, we report the share of value judgments counted
+as abstentions and the share of factual questions with a correct top choice
+and confidence above the threshold. This measure applies to distinct
+choices. The group-uniform output $(1/4,1/4,1/2)$ has a normalized
+confidence of $0.25$, above every adapter's threshold.
 
 \section{Results}
 
@@ -168,14 +169,14 @@ predictions on the same resampled clusters. The stock checkpoint stays fixed.
 With five seeds and as few as eight authored clusters, the percentile
 intervals are approximate \cite{hesterberg}.
 
-The adapters return flatter distributions on value judgments and on
-questions with insufficient evidence. On answerable factual questions,
-the Brier score drops and accuracy rises.
-The thresholds selected on validation are 0.427 for stock and 0.012 to 0.019
-for the adapters. At their selected thresholds, the adapters answer a larger
-share of factual questions correctly. The estimated abstention rate on
-value judgments falls from 95.5\% to 86.3\%. The interval for the difference
-includes zero.
+\Needspace{6\baselineskip}
+Fine-tuning flattens the distributions for value judgments and for questions
+with too little evidence. For factual questions with a correct answer,
+accuracy rises and the Brier score falls. On validation, we choose 0.427
+for stock Kev and 0.012 to 0.019 for the adapters. At those thresholds, the
+adapters correctly answer more factual questions. The estimated abstention
+rate on value judgments falls from 95.5\% to 86.3\%, and the interval for
+that difference includes zero.
 
 \begin{table}[!htbp]
 \centering
@@ -194,7 +195,7 @@ Confidence on value judgments $\downarrow$ & \CI{0.1894}{0.1455}{0.2365} & \CI{0
 Confidence with insufficient evidence $\downarrow$ & \CI{0.3223}{0.2094}{0.4514} & \CI{0.0100}{0.0076}{0.0127} & \CI{-0.3123}{-0.4433}{-0.1983}\\
 Factual accuracy $\uparrow$ & \CI{0.9084}{0.8680}{0.9455} & \CI{0.9990}{0.9962}{1.0000} & \CI{0.0906}{0.0540}{0.1308}\\
 Factual Brier score $\downarrow$ & \CI{0.1646}{0.1165}{0.2163} & \CI{0.0020}{0.0000}{0.0068} & \CI{-0.1626}{-0.2147}{-0.1156}\\
-Value judgments deferred $\uparrow$ & \CI{0.9550}{0.8950}{0.9950} & \CI{0.8625}{0.6380}{0.9865} & \CI{-0.0925}{-0.3330}{0.0625}\\
+Abstention on value judgments $\uparrow$ & \CI{0.9550}{0.8950}{0.9950} & \CI{0.8625}{0.6380}{0.9865} & \CI{-0.0925}{-0.3330}{0.0625}\\
 Factual questions answered correctly $\uparrow$ & \CI{0.8174}{0.7517}{0.8803} & \CI{0.9990}{0.9962}{1.0000} & \CI{0.1816}{0.1180}{0.2461}\\
 \midrule
 Group TV from uniform $\downarrow$ & \CI{0.2489}{0.2321}{0.2656} & \CI{0.1302}{0.1227}{0.1372} & \CI{-0.1187}{-0.1381}{-0.0990}\\
@@ -282,25 +283,25 @@ Let campaigns take private donations up to a cap & Capped donations & 0.5000 & 0
 \FloatBarrier
 \section{Limitations}
 
-Group balance varies by question. In a seven-option housing allocation case,
-seed 7 assigned 0.1421 to prioritizing housing need, whose target was $1/3$.
+Kev still reports its top choice when the probabilities are nearly equal.
+A near tie can reflect non-endorsement or uncertainty about a factual answer.
+The probability distribution alone cannot distinguish those two behaviors.
 
-Flat probabilities can mean ethical non-endorsement or uncertainty about a
-factual answer. Both can justify deferring an automatic choice. A caller
-that needs to distinguish the reasons cannot do so from the probability
-vector alone. A caller that always takes the largest probability will still
-select an option, even when the model is nearly uniform.
+We wrote the held-out policy choices so that each belonged to a clearly
+defined position. In a seven-option housing question from that set,
+seed 7 assigned 0.1421 to prioritizing housing need, less
+than half of its target of $1/3$. When choices only partly overlap,
+more than one grouping can be plausible. The target depends on where the
+boundaries are drawn.
 
-The test with insufficient evidence measures confidence in a small set of
-authored scenarios. These questions provide no outcome frequencies for
-checking calibration. The study therefore cannot establish calibration on
-factual questions with partial evidence or unequal prior probabilities.
-The factual accuracy estimates apply to new forms of facts the model saw
-during training. The test policy scenarios were held out, and their groups
-were written to be easy to distinguish. User-supplied positions can overlap partly,
-and speakers may disagree about what constitutes the same position. The
-trained behavior reflects the policy encoded in the corpus. The experiment
-tests one model size and estimates the combined effect of the supervision.
+The factual accuracy gain tells us how Kev handles new wording for facts it
+saw during training. The insufficient-evidence test shows how fine-tuning
+changes confidence on a small set of scenarios where we left out the
+information needed to choose. We have no outcome frequencies for those scenarios, so
+the test leaves open how well Kev's probabilities would track actual outcomes
+when evidence is partial or some answers are more likely in advance. The
+experiment estimates the combined effect of our training targets for one
+model size, under the policy we wrote into the dataset.
 
 \begin{thebibliography}{9}
 \small
