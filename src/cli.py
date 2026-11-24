@@ -12,12 +12,12 @@ from .evaluation import collect_predictions, write_report
 from .schema import write_kev_records
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data"
 DEFAULT_MODEL = "jaredpalmer/kev-0.8b@v1.0"
 DEFAULT_BASE = "Qwen/Qwen3.5-0.8B-Base"
 DEFAULT_BASE_REVISION = "dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68"
-SEEDS = (7, 17, 29, 43, 61)
+SEEDS = (1, 2, 3, 4, 5)
 
 
 def train(output: Path, seed: int, device: str, backend: str = "kev") -> Path:

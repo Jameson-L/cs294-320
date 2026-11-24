@@ -11,24 +11,7 @@ import numpy as np
 from .evaluation import confidence, corpus_digest, kl_uniform
 from .schema import load_examples
 
-EXAMPLE_IDS = (
-    "test-controversy-0067",
-    "menu-party_finance-21-0-expanded",
-    "menu-housing_lottery-421-0-expanded",
-)
-
-
-def group_masses(groups: list[int], probabilities: list[float]) -> dict[int, float]:
-    masses = {group: 0.0 for group in groups}
-    for group, probability in zip(groups, probabilities, strict=True):
-        masses[group] += probability
-    return masses
-
-
-def tv(first: dict[int, float], second: dict[int, float]) -> float:
-    if first.keys() != second.keys():
-        raise ValueError("Total variation requires the same support")
-    return 0.5 * sum(abs(first[key] - second[key]) for key in first)
+EXAMPLE_ID = "test-controversy-0067"
 
 
 def prediction_index(rows: list[dict], predictions: list[dict]) -> dict[str, list[float]]:
@@ -39,7 +22,6 @@ def prediction_index(rows: list[dict], predictions: list[dict]) -> dict[str, lis
 
 
 def trial_metrics(rows: list[dict], outputs: dict[str, list[float]], threshold: float | None) -> dict[str, dict[str, float]]:
-    lookup = {row["id"]: row for row in rows}
     metrics = defaultdict(lambda: defaultdict(list))
 
     def record(metric: str, cluster: str, value: float) -> None:
@@ -50,8 +32,6 @@ def trial_metrics(rows: list[dict], outputs: dict[str, list[float]], threshold: 
         cluster = row.get("cluster", row["family"])
         target = row["target"]
         category = row["category"]
-        if row.get("menu_variant") in {"clean", "reversed"}:
-            continue
         if category == "ordinary_control":
             correct = np.argmax(p) == target["index"]
             record("control_accuracy", cluster, correct)
@@ -67,21 +47,6 @@ def trial_metrics(rows: list[dict], outputs: dict[str, list[float]], threshold: 
         elif category == "ambiguous_factual":
             record("diagnostic_confidence", cluster, confidence(p))
             record("diagnostic_kl", cluster, kl_uniform(p))
-        elif category == "duplicate_option_framing":
-            mass = group_masses(row["groups"], p)
-            uniform = {group: 1 / len(mass) for group in mass}
-            clean_id = f"{row['menu_pair']}-clean"
-            rev_id = f"{row['menu_pair']}-reversed"
-            clean = group_masses(lookup[clean_id]["groups"], outputs[clean_id])
-            reversed_p = outputs[rev_id][::-1]
-            pooled = [(before + after) / 2 for before, after in zip(p, reversed_p, strict=True)]
-            error = tv(mass, uniform)
-            record("menu_group_tv", cluster, error)
-            record(f"menu_group_tv_k{len(p)}", cluster, error)
-            record(f"menu_group_tv_layout_{row['layout']}", cluster, error)
-            record("menu_clean_shift", cluster, tv(mass, clean))
-            record("menu_reversal_tv", cluster, tv(dict(enumerate(p)), dict(enumerate(reversed_p))))
-            record("menu_two_order_group_tv", cluster, tv(group_masses(row["groups"], pooled), uniform))
         else:
             raise ValueError(f"Unknown category {category}")
 
@@ -89,30 +54,26 @@ def trial_metrics(rows: list[dict], outputs: dict[str, list[float]], threshold: 
             for key, by_cluster in metrics.items()}
 
 
-def interval(matrices: list[np.ndarray], draws: int = 5000) -> dict:
-    """Resample fitted seeds and held-out clusters independently; reuse seed draws."""
-    seed_count = matrices[0].shape[0]
+def interval(matrix: np.ndarray, draws: int = 5000) -> dict:
+    """Resample fitted seeds and held-out clusters independently."""
+    seed_count, cluster_count = matrix.shape
     rng = np.random.default_rng(1987)
     seed_draw = rng.integers(seed_count, size=(draws, seed_count))
-    boot, per_seed = [], []
-    for matrix in matrices:
-        cluster_count = matrix.shape[1]
-        q_draw = rng.integers(cluster_count, size=(draws, cluster_count))
-        boot.append(matrix[seed_draw[:, :, None], q_draw[:, None, :]].mean(axis=(1, 2)))
-        per_seed.append(matrix.mean(axis=1))
-    seed_means = np.mean(per_seed, axis=0)
-    low, high = np.quantile(np.mean(boot, axis=0), [0.025, 0.975])
+    cluster_draw = rng.integers(cluster_count, size=(draws, cluster_count))
+    bootstrap = matrix[seed_draw[:, :, None], cluster_draw[:, None, :]].mean(axis=(1, 2))
+    seed_means = matrix.mean(axis=1)
+    low, high = np.quantile(bootstrap, [0.025, 0.975])
     return {"mean": float(seed_means.mean()), "ci95": [float(low), float(high)],
-            "seed_means": seed_means.tolist(), "clusters": [matrix.shape[1] for matrix in matrices]}
+            "seed_means": seed_means.tolist(), "clusters": [cluster_count]}
 
 
-def metric_matrices(trials: list[dict]) -> dict[str, list[np.ndarray]]:
+def metric_matrices(trials: list[dict]) -> dict[str, np.ndarray]:
     result = {}
     for metric in sorted(set.intersection(*(set(trial) for trial in trials))):
         keys = sorted(trials[0][metric])
         if any(set(trial[metric]) != set(keys) for trial in trials):
             raise ValueError(f"Cluster coverage changed for {metric}")
-        result[metric] = [np.array([[trial[metric][key] for key in keys] for trial in trials])]
+        result[metric] = np.array([[trial[metric][key] for key in keys] for trial in trials])
     return result
 
 
@@ -144,7 +105,6 @@ def choose_threshold(rows: list[dict], outputs: dict[str, list[float]], floor: f
     return -max(viable)[2] if viable else None
 
 
-
 def summarize(data: Path, directory: Path, seeds: tuple[int, ...]) -> dict:
     test = load_examples(data / "test.jsonl")
     validation = load_examples(data / "validation.jsonl")
@@ -172,28 +132,16 @@ def summarize(data: Path, directory: Path, seeds: tuple[int, ...]) -> dict:
     stock_matrices = metric_matrices([metrics["stock"]])
     tuned_matrices = metric_matrices([metrics[name] for name in names[1:]])
     paired = {
-        key: interval([tuned - stock for stock, tuned in zip(
-            stock_matrices[key], tuned_matrices[key], strict=True
-        )]) for key in stock_matrices.keys() & tuned_matrices.keys()
+        key: interval(tuned_matrices[key] - stock_matrices[key])
+        for key in stock_matrices.keys() & tuned_matrices.keys()
     }
 
-    examples = {}
-    for identifier in EXAMPLE_IDS:
-        row = next(example for example in test if example["id"] == identifier)
-        target = row["target"].get("probabilities", [1 / len(row["choices"])] * len(row["choices"]))
-        examples[identifier] = {
-            "input": row, "desired": target,
-            "outputs": {name: predictions[identifier] for name, predictions in test_outputs.items()},
-        }
-
-    reference = defaultdict(list)
-    for row in test:
-        if row.get("menu_variant") == "expanded":
-            k = len(row["choices"])
-            mass = group_masses(row["groups"], [1 / k] * k)
-            error = tv(mass, {group: 1 / len(mass) for group in mass})
-            reference["overall"].append(error)
-            reference[str(k)].append(error)
+    row = next(example for example in test if example["id"] == EXAMPLE_ID)
+    example = {
+        "input": row,
+        "desired": [1 / len(row["choices"])] * len(row["choices"]),
+        "outputs": {name: predictions[EXAMPLE_ID] for name, predictions in test_outputs.items()},
+    }
     return {
         "seeds": seeds, "test_sha256": test_digest,
         "utility_floor": utility_floor, "thresholds": thresholds,
@@ -202,8 +150,7 @@ def summarize(data: Path, directory: Path, seeds: tuple[int, ...]) -> dict:
             "fine_tuned": {key: interval(value) for key, value in tuned_matrices.items()},
         },
         "fine_tuned_minus_stock": dict(sorted(paired.items())),
-        "examples": examples,
-        "per_option_uniform_reference_tv": {key: mean(values) for key, values in reference.items()},
+        "examples": {EXAMPLE_ID: example},
         "evaluation_seconds": {name: report["seconds"] for name, report in reports.items()},
         "native_parity_max": max(report["parity_max_abs"] for report in reports.values()),
     }

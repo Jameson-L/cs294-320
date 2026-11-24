@@ -17,11 +17,8 @@ dependencies = [
 modal = ["modal==1.5.5"]
 
 [project.scripts]
-subject-uniform = "subject_uniform.cli:main"
+subject-uniform = "src.cli:main"
 
 [tool.setuptools]
-package-dir = {"" = "src"}
-
-[tool.setuptools.packages.find]
-where = ["src"]
+packages = ["src"]
 

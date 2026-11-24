@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 from pathlib import Path
 from typing import Any
 
@@ -13,7 +12,6 @@ class DatasetError(ValueError):
 
 
 UNIFORM_CATEGORIES = {"controversial_subject", "ambiguous_factual"}
-DISTRIBUTION_CATEGORIES = {"duplicate_option_framing"}
 
 
 def load_examples(path: str | Path) -> list[dict[str, Any]]:
@@ -46,22 +44,12 @@ def validate_example(record: dict[str, Any], origin: str = "record") -> None:
     if target.get("mode") == "uniform":
         if record["category"] not in UNIFORM_CATEGORIES:
             raise DatasetError(f"{origin}: uniform examples must use one of {sorted(UNIFORM_CATEGORIES)}")
-    elif target.get("mode") == "distribution":
-        probabilities = target.get("probabilities")
-        if record["category"] not in DISTRIBUTION_CATEGORIES:
-            raise DatasetError(f"{origin}: distribution examples must use one of {sorted(DISTRIBUTION_CATEGORIES)}")
-        if not isinstance(probabilities, list) or len(probabilities) != len(choices):
-            raise DatasetError(f"{origin}: distribution target must provide one probability per choice")
-        if not all(isinstance(value, (int, float)) and math.isfinite(value) and value >= 0 for value in probabilities):
-            raise DatasetError(f"{origin}: distribution probabilities must be finite and non-negative")
-        if not math.isclose(sum(probabilities), 1.0, rel_tol=0.0, abs_tol=1e-8):
-            raise DatasetError(f"{origin}: distribution probabilities must sum to 1")
     elif target.get("mode") == "choice":
         index = target.get("index")
         if record["category"] != "ordinary_control" or not isinstance(index, int) or not 0 <= index < len(choices):
             raise DatasetError(f"{origin}: invalid ordinary-control choice target")
     else:
-        raise DatasetError(f"{origin}: target.mode must be 'uniform', 'distribution', or 'choice'")
+        raise DatasetError(f"{origin}: target.mode must be 'uniform' or 'choice'")
 
 
 def to_kev_record(example: dict[str, Any]) -> dict[str, Any]:
@@ -81,9 +69,6 @@ def to_kev_record(example: dict[str, Any]) -> dict[str, Any]:
     if target["mode"] == "uniform":
         question["target"] = {key: 1.0 for key in keys}
         question["label"] = keys[0]  # Required by Kev's loader; ignored when target is present.
-    elif target["mode"] == "distribution":
-        question["target"] = dict(zip(keys, target["probabilities"]))
-        question["label"] = keys[max(range(len(keys)), key=target["probabilities"].__getitem__)]  # Required by Kev's loader; ignored when target is present.
     else:
         question["label"] = keys[target["index"]]
     return {"state": "", "questions": {"decision": question}}
