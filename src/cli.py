@@ -41,8 +41,11 @@ def dtype_for(device: str) -> str:
 
 
 def evaluate(checkpoint: str, output: Path, device: str, backend: str = "kev") -> None:
-    report = collect_predictions(DATA, checkpoint, backend, device, dtype_for(device))
+    progress = output.with_name(f".{output.name}.partial") if backend == "jev" else None
+    report = collect_predictions(DATA, checkpoint, backend, device, dtype_for(device), progress)
     write_report(output, report)
+    if progress is not None:
+        progress.unlink(missing_ok=True)
     print(f"Saved predictions to {output}", flush=True)
 
 
@@ -53,23 +56,27 @@ def main() -> None:
     training.add_argument("--seed", type=int, default=SEEDS[0])
     training.add_argument("--output", type=Path, required=True)
     evaluation = commands.add_parser("evaluate", help="Save predictions on validation and test.")
-    evaluation.add_argument("--checkpoint", default=DEFAULT_MODEL)
+    evaluation.add_argument("--checkpoint", help="Kev checkpoint or versioned Jev model ID.")
     evaluation.add_argument("--output", type=Path, required=True)
     for command in (training, evaluation):
         command.add_argument("--device", default="cuda")
         command.add_argument("--backend", default="kev")
-    summary = commands.add_parser("summarize", help="Compare the stock model and five seeds.")
+    summary = commands.add_parser("summarize", help="Compare stock Kev and five seeds, optionally with Jev.")
     summary.add_argument("--reports", type=Path, required=True)
     summary.add_argument("--output", type=Path, required=True)
+    summary.add_argument("--include-jev", action="store_true", help="Include jev.json.gz from the reports directory.")
     args = parser.parse_args()
     if args.command == "train":
         train(args.output, args.seed, args.device, args.backend)
     elif args.command == "evaluate":
-        evaluate(args.checkpoint, args.output, args.device, args.backend)
+        from .jev import DEFAULT_JEV_MODEL
+
+        checkpoint = args.checkpoint or (DEFAULT_JEV_MODEL if args.backend == "jev" else DEFAULT_MODEL)
+        evaluate(checkpoint, args.output, args.device, args.backend)
     else:
         from .statistics import summarize
 
-        report = summarize(DATA, args.reports, SEEDS)
+        report = summarize(DATA, args.reports, SEEDS, include_jev=args.include_jev)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 

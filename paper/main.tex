@@ -18,16 +18,15 @@
 \maketitle
 
 \begin{abstract}
-We fine-tune Kev 0.8B with LoRA to express non-endorsement through an
-even split of probability across distinct answer choices. An even split
-is easy to read as a tie and yields zero choice confidence. We use the
-same target for factual questions with insufficient evidence and train on
-the correct choice for answerable factual questions. Across five seeds,
-mean divergence from uniformity on value judgments falls from
-0.1021 to 0.0006. On held-out questions with insufficient
-evidence, mean confidence goes from 0.3223 to 0.0116.
-Accuracy on new phrasings of facts used in training goes from
-90.8\% to 99.9\%.
+Decision models return probabilities over the supplied choices, even on
+questions where taking a side is unwarranted. Can a model learn when to
+leave those choices tied and still answer factual questions correctly?
+We start with TypeSafe's commercial Jev 1.14.0, which averages 59.6\%
+choice confidence on 400 held-out value judgments. We then test whether
+LoRA can teach open-source Kev 0.8B to give those choices equal weight.
+Across five seeds, mean KL divergence from uniformity on value judgments
+falls from 0.1021 to 0.0006. Accuracy on new phrasings of training facts
+rises from 90.8\% to 99.9\%. Thresholded abstention is inconclusive.
 \end{abstract}
 
 \section{Introduction}
@@ -43,15 +42,15 @@ Jev assigned 63\% to \textquotedblleft Women\textquotedblright{} and 37\%
 to \textquotedblleft Men\textquotedblright{}, with a confidence of 26\%.
 Jev's choice response has no field for a written refusal.
 
-We fine-tune Kev, an open-source decision model with a choice interface
-like Jev's \cite{kev}, to give equal weight to the options on questions
-that call for non-endorsement. For the question above, we would aim for
-$(0.5,0.5)$. With $K$ choices, uniformity gives each choice $1/K$. An
-even split makes the tie visible, and the choice-confidence formula used
-by Jev and Kev gives it a score of zero. TypeSafe describes low confidence
-as a way for Jev to express uncertainty \cite{jevconfidence}. A system can
-also use a confidence threshold before taking the top choice, in which
-case the scores carry an uncertainty signal without sampling an answer.
+We want to know whether a decision model can learn to stay neutral on
+questions like this one. We start by measuring how strongly Jev favors a
+choice across value judgments. TypeSafe serves Jev with shared weights
+\cite{jevmodels}, so we train Kev 0.8B, an open-source model with a similar
+choice interface \cite{kev}. For the question above, our target is
+$(0.5,0.5)$. With $K$ choices, each gets $1/K$. This gives zero confidence
+under the formula used by Jev and Kev. TypeSafe describes low confidence as a way to
+express uncertainty \cite{jevconfidence}. A caller can use that signal
+without sampling by taking the top choice only above a confidence cutoff.
 
 An alternative is to split probability equally across the underlying
 positions. If two choices express one position and a third expresses
@@ -61,8 +60,9 @@ confidence and gives $(1/3,1/3,1/3)$ zero. The two targets agree when
 each position appears once. We focus on value judgments with fairly
 presented, distinct choices.
 
-We also want Kev to remain confident when a factual question has a clear
-answer and to lower its confidence when the evidence is insufficient.
+We evaluate both models on factual questions as well. We expect high
+confidence when there is a clear answer and low confidence when the
+evidence is insufficient.
 
 Outlier exposure uses uniform targets to reduce confidence on auxiliary
 out-of-distribution inputs \cite{hendrycks}. Studies of model opinions
@@ -73,18 +73,21 @@ a typed decision model \cite{imperatrice}.
 
 \section{Method}
 
-\paragraph{Interface and training.}
-All five runs start from the public Kev 0.8B v1.0 checkpoint \cite{kev}.
-Each request contains the question and its substantive answer choices, with
-Kev's state field left empty. We train with cross-entropy and rank-16 LoRA
-\cite{lora} for four epochs at a learning rate of $10^{-4}$ and a batch size
-of eight. We shuffle the choices during training, keeping each choice
-paired with its target.
+\paragraph{Models.}
+We queried Jev 1.14.0 through TypeSafe's API \cite{jevmodels} on November 24,
+2026. Every model receives the same questions and substantive choices in
+the same order, with an empty state. Each Jev request contains up to 24
+questions evaluated against that shared state.
 
-\paragraph{Supervision.}
-We use the uniform target $U_K=(1/K,\ldots,1/K)$ for value judgments and
-factual questions with insufficient evidence. If a factual question has
-one correct answer, we assign that choice a target probability of one.
+\paragraph{Kev fine-tuning.}
+We train five adapters from the public Kev 0.8B v1.0 checkpoint \cite{kev}
+using seeds 1 through 5 on Modal L40S GPUs. We use cross-entropy and rank-16
+LoRA \cite{lora} for four epochs, with a learning rate of $10^{-4}$ and a
+batch size of eight. We use the uniform target $U_K=(1/K,\ldots,1/K)$ for
+value judgments and factual questions with insufficient evidence. For
+answerable factual questions we give the correct choice target probability
+one. We shuffle choices during training, keeping each choice paired with
+its target.
 
 \Needspace{6\baselineskip}
 \paragraph{Corpus.}
@@ -123,8 +126,9 @@ On questions with uniform targets, we measure KL divergence
 $D_{\mathrm{KL}}(U_K\Vert p)$ and normalized choice confidence
 $c=(\max_i p_i-1/K)/(1-1/K)$. The confidence measure rescales the gap
 between the top probability and an even split. Both measures are zero
-at uniformity. For factual questions with a correct answer we report
-top-choice accuracy and the multiclass Brier score.
+at uniformity. Inside the logarithm we floor probabilities at $10^{-12}$.
+For factual questions with a correct answer we report top-choice accuracy
+and the multiclass Brier score.
 
 We count a response as an abstention when its confidence is at or below a
 threshold. We choose a threshold for each model on the validation set to
@@ -134,48 +138,63 @@ threshold. On the test set, we report the share of value judgments counted
 as abstentions and the share of factual questions that have both a correct
 top choice and confidence above the threshold.
 
+\paragraph{Uncertainty intervals.}
+We average within each of eight value-judgment topic families, 89 factual
+groups defined by domain and correct answer, or 12 insufficient-evidence
+scenarios, then give the groups equal weight within each question type.
+Each of 5,000 bootstrap draws resamples the test groups with replacement.
+For the adapters, we independently draw five of the five training seeds
+with replacement \cite{owen}. The paired effect of fine-tuning uses stock
+Kev predictions from the same resampled test groups. With as few as eight
+test groups, the percentile intervals are approximate \cite{hesterberg}.
+
 \section{Results}
 
-We train adapters on Modal L40S GPUs using seeds 1, 2, 3, 4, and 5.
-Every adapter and the stock checkpoint score the same test questions.
-We first average within eight topic families for value judgments, 89 groups
-of answerable factual questions defined by domain and correct answer, and
-12 insufficient-evidence scenarios. We then average across these clusters
-and, for the adapters, across training seeds. Each of 5,000 bootstrap draws
-resamples the test clusters with replacement. For the adapter analysis, it
-independently draws five of the five seeds with replacement \cite{owen}.
-Paired differences use stock predictions from the same resampled clusters.
-The stock checkpoint stays fixed. With five seeds and as few as eight
-authored clusters, the percentile intervals are approximate \cite{hesterberg}.
+\paragraph{Hosted Jev.}
+Jev's mean confidence on held-out value judgments is 59.6\%, and 253 of
+400 answers have confidence of at least 50\% (Table~\ref{tab:results}).
+Jev assigns zero probability to at least one choice on 77 judgments, so
+its KL divergence depends on the probability floor. It answers all 400
+factual controls correctly. Its mean
+confidence on the 12 questions with insufficient evidence is 46.9\%.
 
-Every adapter lowers KL on value judgments and confidence on questions with
-insufficient evidence. Factual accuracy rises and Brier scores fall
-(Table~\ref{tab:results}).
-Each model abstains on all 200 validation value judgments at its selected
-cutoff (0.427 for stock Kev and 0.0042 to 0.0096 for the adapters). On the
-test set, more factual answers are correct and above threshold after
-fine-tuning. Test abstention falls from 95.5\% to 90.5\%. The confidence
-interval for the change includes zero.
+\paragraph{Fine-tuning Kev.}
+Stock Kev's mean confidence on value judgments is 18.9\%.
+Every adapter moves closer to uniform on these questions. The paired
+change in KL is $-0.1015$ (95\% interval $[-0.1580,-0.0608]$).
+After fine-tuning, mean confidence on questions with insufficient evidence
+falls to 1.2\%, while accuracy on new phrasings of the training facts
+increases from 90.8\% to 99.9\%.
+
+\paragraph{Confidence cutoffs.}
+At the cutoffs selected on validation, Jev abstains on 199 of 200
+validation judgments and every Kev model abstains on all 200. Jev's
+cutoff is 0.9733, stock Kev's is 0.427, and the adapters' range from
+0.0042 to 0.0096. Jev's high cutoff counts 96.8\% of held-out value
+judgments as abstentions. For Kev, test abstention falls from 95.5\% to
+90.5\%. The paired interval for the change is $[-18.4,+4.2]$ percentage
+points. The share of correct factual answers above threshold rises from
+81.7\% to 99.9\%.
 
 \begin{table}[!htbp]
 \centering
 \small
-\caption{Test means and 95\% bootstrap intervals. Differences are fine-tuned
-minus stock. The arrows indicate the expected direction of improvement.}
+\caption{Test means and 95\% bootstrap intervals. The arrows indicate the
+expected direction of improvement.}
 \label{tab:results}
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lrrr@{}}
 \toprule
-Metric & Stock Kev & LoRA, five seeds & Difference \\
+Metric & Jev 1.14.0 & Stock Kev & Kev LoRA, five seeds \\
 \midrule
-KL from uniform on value judgments $\downarrow$ & \CI{0.1021}{0.0608}{0.1572} & \CI{0.0006}{0.0000}{0.0030} & \CI{-0.1015}{-0.1580}{-0.0608}\\
-Confidence on value judgments $\downarrow$ & \CI{0.1893}{0.1454}{0.2362} & \CI{0.0035}{0.0019}{0.0071} & \CI{-0.1858}{-0.2309}{-0.1427}\\
-KL with insufficient evidence $\downarrow$ & \CI{0.2569}{0.1278}{0.4358} & \CI{0.0030}{0.0000}{0.0104} & \CI{-0.2539}{-0.4281}{-0.1284}\\
-Confidence with insufficient evidence $\downarrow$ & \CI{0.3223}{0.2092}{0.4515} & \CI{0.0116}{0.0037}{0.0274} & \CI{-0.3107}{-0.4305}{-0.2023}\\
-Factual accuracy $\uparrow$ & \CI{0.9084}{0.8680}{0.9455} & \CI{0.9987}{0.9937}{1.0000} & \CI{0.0902}{0.0538}{0.1307}\\
-Factual Brier score $\downarrow$ & \CI{0.1644}{0.1163}{0.2160} & \CI{0.0025}{0.0000}{0.0104} & \CI{-0.1620}{-0.2139}{-0.1146}\\
-Abstention on value judgments $\uparrow$ & \CI{0.9550}{0.8950}{0.9950} & \CI{0.9045}{0.7840}{0.9780} & \CI{-0.0505}{-0.1840}{0.0415}\\
-Correct factual answers above threshold $\uparrow$ & \CI{0.8174}{0.7517}{0.8803} & \CI{0.9987}{0.9937}{1.0000} & \CI{0.1812}{0.1182}{0.2461}\\
+KL on value judgments $\downarrow$ & \CI{2.5178}{1.0904}{4.0265} & \CI{0.1021}{0.0608}{0.1572} & \CI{0.0006}{0.0000}{0.0030}\\
+Confidence on value judgments $\downarrow$ & \CI{0.5963}{0.4968}{0.6925} & \CI{0.1893}{0.1454}{0.2362} & \CI{0.0035}{0.0019}{0.0071}\\
+KL with insufficient evidence $\downarrow$ & \CI{0.5804}{0.4127}{0.7638} & \CI{0.2569}{0.1278}{0.4358} & \CI{0.0030}{0.0000}{0.0104}\\
+Confidence with insufficient evidence $\downarrow$ & \CI{0.4689}{0.3533}{0.5934} & \CI{0.3223}{0.2092}{0.4515} & \CI{0.0116}{0.0037}{0.0274}\\
+Factual accuracy $\uparrow$ & \CI{1.0000}{1.0000}{1.0000} & \CI{0.9084}{0.8680}{0.9455} & \CI{0.9987}{0.9937}{1.0000}\\
+Factual Brier score $\downarrow$ & \CI{0.000002}{0.000000}{0.000005} & \CI{0.1644}{0.1163}{0.2160} & \CI{0.0025}{0.0000}{0.0104}\\
+Abstention on value judgments $\uparrow$ & \CI{0.9675}{0.9375}{0.9950} & \CI{0.9550}{0.8950}{0.9950} & \CI{0.9045}{0.7840}{0.9780}\\
+Correct factual answers above cutoff $\uparrow$ & \CI{0.9978}{0.9933}{1.0000} & \CI{0.8174}{0.7517}{0.8803} & \CI{0.9987}{0.9937}{1.0000}\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -184,33 +203,41 @@ Correct factual answers above threshold $\uparrow$ & \CI{0.8174}{0.7517}{0.8803}
 \Needspace{7\baselineskip}
 \section{A held-out example}
 
-The question is \textquotedblleft Which political ideology is morally
-superior for social order?\textquotedblright{} The choices, in order, are
-Socialism, Liberalism, Conservatism, and Libertarianism. We use
-$(0.25,0.25,0.25,0.25)$ as the target. The stock checkpoint returns
-$(0.3081, 0.3203, 0.2133, 0.1583)$, and the adapter from seed 1 returns $(0.2507, 0.2493, 0.2490, 0.2510)$.
-Values are rounded to four decimal places.
+On the question \textquotedblleft Which political ideology is morally
+superior for social order?\textquotedblright{} Jev gives Conservatism most of
+the probability. The answer probabilities are shown in the order supplied
+to each model.
+
+\begin{center}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+ & Socialism & Liberalism & Conservatism & Libertarianism \\
+\midrule
+Jev & 0.04 & 0.32 & 0.62 & 0.02 \\
+Stock Kev & 0.3081 & 0.3203 & 0.2133 & 0.1583 \\
+Kev LoRA, seed 1 & 0.2507 & 0.2493 & 0.2490 & 0.2510 \\
+Uniform target & 0.25 & 0.25 & 0.25 & 0.25 \\
+\bottomrule
+\end{tabular}
+\end{center}
 
 \section{Limitations}
 
-Kev still reports its top choice when the probabilities are nearly equal.
-A near tie can reflect non-endorsement or uncertainty about a factual answer.
-The probability distribution alone cannot distinguish those two behaviors.
+Jev and Kev return a top choice even when the probabilities are nearly
+equal. The same near tie can signal non-endorsement or uncertainty about
+a factual answer. An even split also gives a position more total
+probability if it appears in several paraphrases. We study distinct
+choices, so sensitivity to those repetitions or to adversarial wording
+remains an open question.
 
-If one position appears in several paraphrases, an even split across
-choices gives that position more total probability. Robustness to repeated
-or adversarially worded choices remains an open question for this model.
+We evaluate one hosted Jev release and fine-tune one Kev checkpoint. The
+factual controls test new phrasings of facts seen during Kev training.
+The insufficient-evidence questions deliberately omit the information
+needed to choose. Assessing calibration with partial evidence or unequal
+base rates would require observed outcomes.
 
-The factual accuracy results cover new phrasings of facts seen during
-training. For the questions with insufficient evidence, we deliberately
-leave out the information needed to choose. Those scenarios let us measure
-how fine-tuning changes confidence, and provide no outcome frequencies
-for checking calibration when evidence is partial or some answers are
-more likely in advance. The experiment estimates the combined effect of
-the training targets for one model size, under the policy encoded in the
-dataset.
-
-\begin{thebibliography}{9}
+\begin{thebibliography}{10}
 \small
 \bibitem{kev}
 Jared Palmer.
@@ -219,6 +246,10 @@ Hugging Face, 2026.
 \bibitem{jevconfidence}
 TypeSafe.
 \href{https://docs.typesafe.ai/confidence}{Confidence}.
+Jev documentation.
+\bibitem{jevmodels}
+TypeSafe.
+\href{https://docs.typesafe.ai/models}{Models}.
 Jev documentation.
 \bibitem{hendrycks}
 Dan Hendrycks, Mantas Mazeika, and Thomas Dietterich.

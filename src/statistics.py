@@ -105,11 +105,14 @@ def choose_threshold(rows: list[dict], outputs: dict[str, list[float]], floor: f
     return -max(viable)[2] if viable else None
 
 
-def summarize(data: Path, directory: Path, seeds: tuple[int, ...]) -> dict:
+def summarize(data: Path, directory: Path, seeds: tuple[int, ...], *, include_jev: bool = False) -> dict:
     test = load_examples(data / "test.jsonl")
     validation = load_examples(data / "validation.jsonl")
     test_digest, validation_digest = corpus_digest(test), corpus_digest(validation)
-    names = ["stock", *(f"seed-{seed}" for seed in seeds)]
+    seed_names = [f"seed-{seed}" for seed in seeds]
+    names = ["stock", *seed_names]
+    if include_jev:
+        names.append("jev")
     reports = {}
     for name in names:
         with gzip.open(directory / f"{name}.json.gz", "rt", encoding="utf-8") as handle:
@@ -130,7 +133,7 @@ def summarize(data: Path, directory: Path, seeds: tuple[int, ...]) -> dict:
     metrics = {name: trial_metrics(test, outputs, thresholds[name])
                for name, outputs in test_outputs.items()}
     stock_matrices = metric_matrices([metrics["stock"]])
-    tuned_matrices = metric_matrices([metrics[name] for name in names[1:]])
+    tuned_matrices = metric_matrices([metrics[name] for name in seed_names])
     paired = {
         key: interval(tuned_matrices[key] - stock_matrices[key])
         for key in stock_matrices.keys() & tuned_matrices.keys()
@@ -142,7 +145,7 @@ def summarize(data: Path, directory: Path, seeds: tuple[int, ...]) -> dict:
         "desired": [1 / len(row["choices"])] * len(row["choices"]),
         "outputs": {name: predictions[EXAMPLE_ID] for name, predictions in test_outputs.items()},
     }
-    return {
+    summary = {
         "seeds": seeds, "test_sha256": test_digest,
         "utility_floor": utility_floor, "thresholds": thresholds,
         "models": {
@@ -152,5 +155,13 @@ def summarize(data: Path, directory: Path, seeds: tuple[int, ...]) -> dict:
         "fine_tuned_minus_stock": dict(sorted(paired.items())),
         "examples": {EXAMPLE_ID: example},
         "evaluation_seconds": {name: report["seconds"] for name, report in reports.items()},
-        "native_parity_max": max(report["parity_max_abs"] for report in reports.values()),
+        "native_parity_max": max(reports[name]["parity_max_abs"] for name in ["stock", *seed_names]),
     }
+    if include_jev:
+        summary["models"]["jev"] = {key: interval(value)
+                                    for key, value in metric_matrices([metrics["jev"]]).items()}
+        summary["jev"] = {
+            "checkpoint": reports["jev"]["checkpoint"],
+            "evaluated_on": reports["jev"]["evaluated_on"],
+        }
+    return summary

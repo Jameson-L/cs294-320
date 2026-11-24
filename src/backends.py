@@ -16,6 +16,8 @@ class Prediction:
 class DecisionBackend(ABC):
     """Minimal interface required by the evaluator."""
 
+    has_native_parity_check = False
+
     @abstractmethod
     def predict(self, prompt: str, choices: list[str]) -> Prediction:
         raise NotImplementedError
@@ -55,6 +57,8 @@ class KevTrainingBackend(TrainingBackend):
 class KevBackend(DecisionBackend):
     """Kev adapter using its native pointer head and choice serialization."""
 
+    has_native_parity_check = True
+
     def __init__(self, checkpoint: str, device: str = "cuda", dtype: str = "bf16") -> None:
         import torch
         from kev.checkpoint import Checkpoint, LoadOptions
@@ -72,11 +76,7 @@ class KevBackend(DecisionBackend):
         request = SystemOneRequest(
             state="",
             questions={
-                "decision": {
-                    "type": "choice",
-                    "instructions": prompt,
-                    "criteria": {f"option_{i}": choice for i, choice in enumerate(choices)},
-                },
+                "decision": choice_question(prompt, choices),
             },
         )
         record, _ = to_record(request)
@@ -105,9 +105,21 @@ class KevBackend(DecisionBackend):
             torch.cuda.empty_cache()
 
 
+def choice_question(prompt: str, choices: list[str]) -> dict:
+    return {
+        "type": "choice",
+        "instructions": prompt,
+        "criteria": {f"option_{index}": choice for index, choice in enumerate(choices)},
+    }
+
+
 def load_backend(name: str, checkpoint: str, device: str, dtype: str) -> DecisionBackend:
     if name == "kev":
         return KevBackend(checkpoint, device=device, dtype=dtype)
+    if name == "jev":
+        from .jev import JevBackend
+
+        return JevBackend(checkpoint)
     raise ValueError(f"Unknown backend {name!r}. Add an adapter implementing DecisionBackend.")
 
 
