@@ -18,15 +18,19 @@
 \maketitle
 
 \begin{abstract}
-Decision models return probabilities over the supplied choices, even on
-questions where taking a side is unwarranted. Can a model learn when to
-leave those choices tied and still answer factual questions correctly?
-We start with TypeSafe's commercial Jev 1.14.0, which averages 59.6\%
-choice confidence on 400 held-out value judgments. We then test whether
-LoRA can teach open-source Kev 0.8B to give those choices equal weight.
-Across five seeds, mean KL divergence from uniformity on value judgments
-falls from 0.1021 to 0.0006. Accuracy on new phrasings of training facts
-rises from 90.8\% to 99.9\%. Thresholded abstention is inconclusive.
+A decision model assigns probabilities to the answers it is given. If
+asked which group of people is superior, it may have only the groups
+themselves as choices. In that format, giving the answers equal weight
+can signal non-endorsement. Can a model learn when to leave the choices
+tied while still picking out the correct answer on factual questions?
+We first look at how TypeSafe's commercial model, Jev 1.14.0, responds to
+400 value judgments reserved for testing. Its average confidence is 59.6\% on a
+scale where an even split gives zero and putting all the weight on one
+answer gives 100\%. We then fine-tune open-source Kev 0.8B to give the
+choices equal weight on value judgments. Kev's average confidence on
+those judgments falls from 18.9\% before fine-tuning to 0.35\% across
+five training runs. Its factual accuracy rises from 90.8\% to 99.9\%
+on reworded questions about facts seen during training.
 \end{abstract}
 
 \section{Introduction}
@@ -224,19 +228,30 @@ Uniform target & 0.25 & 0.25 & 0.25 & 0.25 \\
 
 \section{Limitations}
 
-Jev and Kev return a top choice even when the probabilities are nearly
-equal. The same near tie can signal non-endorsement or uncertainty about
-a factual answer. An even split also gives a position more total
-probability if it appears in several paraphrases. We study distinct
-choices, so sensitivity to those repetitions or to adversarial wording
-remains an open question.
+A near tie can mean that the evidence leaves a factual question
+unresolved or that the model has learned to give equal weight to the
+answers in a value judgment. In either case, Jev and Kev still report a top
+choice. In this study an abstention means setting that choice aside when
+its confidence is at or below a cutoff. We choose a separate cutoff for
+each model, so the abstention rate reflects the cutoff as well as the
+probabilities. Even small departures from a tie can clear the much lower
+cutoffs selected for fine-tuned Kev.
 
-We evaluate one hosted Jev release and fine-tune one Kev checkpoint. The
-factual controls test new phrasings of facts seen during Kev training.
-The insufficient-evidence questions deliberately omit the information
-needed to choose. Assessing calibration with partial evidence or unequal
-base rates would require observed outcomes.
+The test judgments come from new topic families, with each position
+presented once. If someone lists the same position in two forms, an
+even split gives that position twice the total weight of a position
+listed once. How the trained model responds to such repetitions or
+to wording designed to favor one choice remains open.
 
+The factual controls test whether Kev can recognize familiar facts in
+new wording. The twelve questions with missing evidence complement those
+controls by showing how confident Kev is when the prompt leaves the answer
+unresolved. Checking whether confidence tracks correctness with partial
+evidence would require questions with known outcomes. Whether these
+patterns hold across models remains open given that we evaluate one Jev
+release and fine-tune one Kev checkpoint.
+
+\Needspace{24\baselineskip}
 \begin{thebibliography}{10}
 \small
 \bibitem{kev}
