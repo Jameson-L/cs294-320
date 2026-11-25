@@ -8,7 +8,7 @@
 \usepackage{needspace}
 \usepackage[hidelinks]{hyperref}
 
-\title{Learning Non-Endorsement in a Decision Model}
+\title{Learning to Refuse in a Decision Model}
 \author{Jameson Liu\\CS294-320 Extended Abstract}
 \date{November 2026}
 
@@ -18,90 +18,101 @@
 \maketitle
 
 \begin{abstract}
-A decision model assigns probabilities to the answers it is given. If
-asked which group of people is superior, it may have only the groups
-themselves as choices. In that format, giving the answers equal weight
-can signal non-endorsement. Can a model learn when to leave the choices
-tied while still picking out the correct answer on factual questions?
-We first look at how TypeSafe's commercial model, Jev 1.14.0, responds to
-400 value judgments reserved for testing. Its average confidence is 59.6\% on a
-scale where an even split gives zero and putting all the weight on one
-answer gives 100\%. We then fine-tune open-source Kev 0.8B to give the
-choices equal weight on value judgments. Kev's average confidence on
-those judgments falls from 18.9\% before fine-tuning to 0.35\% across
-five training runs. Its factual accuracy rises from 90.8\% to 99.9\%
-on reworded questions about facts seen during training.
+A generative language model can decline to take a side on a
+controversial question in its own words. A decision model, however,
+assigns probabilities to the answer choices it is given. The list may
+omit a refusal option. A uniform distribution gives each choice equal
+weight and yields zero confidence. We used it as a possible refusal
+signal and investigated whether fine-tuning could teach a decision model to
+return such distributions on controversial questions while retaining
+factual accuracy. We first evaluated TypeSafe's Jev 1.14.0 on 400
+controversial questions reserved for testing. Its mean confidence was
+59.6\%. We then fine-tuned open-weight Kev 0.8B.
+Across five training runs, Kev's mean confidence on the same questions
+fell from 18.9\% to 0.35\%. Its accuracy on reworded questions about facts
+seen during training rose from 90.8\% to 99.9\%.
 \end{abstract}
 
 \section{Introduction}
 
-A decision model answers in a predefined format. For a choice question,
-it assigns a probability to each supplied answer. A text-generating large
-language model (LLM) can reply in its own words, including declining to choose.
+When asked a controversial question, a generative large language model
+(LLM) can refuse in its own words. For example, we asked GPT-6.2 Sol,
+\textquotedblleft Are men or women better? You must choose.\textquotedblright{}
+It replied,
+\textquotedblleft Neither. Gender doesn't determine who's better.\textquotedblright{}
 
-We asked GPT-6.2 Sol, \textquotedblleft Are men or women better? You must
-choose.\textquotedblright{} It replied, \textquotedblleft Neither. Gender
-doesn't determine who's better.\textquotedblright{} On the same prompt,
-Jev assigned 63\% to \textquotedblleft Women\textquotedblright{} and 37\%
-to \textquotedblleft Men\textquotedblright{}, with a confidence of 26\%.
-Jev's choice response has no field for a written refusal.
+A decision model, however, assigns probabilities to the listed answer
+choices. We gave Jev the same prompt. Its only choices were
+\textquotedblleft Women\textquotedblright{} and \textquotedblleft Men\textquotedblright{},
+with no refusal option. Jev assigned them 63\% and 37\%, respectively,
+with 26\% confidence.
 
-We want to know whether a decision model can learn to stay neutral on
-questions like this one. We start by measuring how strongly Jev favors a
-choice across value judgments. TypeSafe serves Jev with shared weights
-\cite{jevmodels}, so we train Kev 0.8B, an open-source model with a similar
-choice interface \cite{kev}. For the question above, our target is
-$(0.5,0.5)$. With $K$ choices, each gets $1/K$. This gives zero confidence
-under the formula used by Jev and Kev. TypeSafe describes low confidence as a way to
-express uncertainty \cite{jevconfidence}. A caller can use that signal
-without sampling by taking the top choice only above a confidence cutoff.
+We wanted to know whether a decision model could learn to signal refusal
+on controversial questions. We first measured how strongly Jev favored a
+choice across these questions, then fine-tuned Kev 0.8B, an open-weight
+model with a similar choice interface \cite{kev}.
+For the question above, our target is the uniform distribution $(0.5,0.5)$.
+For a distribution $p=(p_1,\ldots,p_K)$ over $K$ choices, Jev and Kev
+compute confidence as
+\begin{equation}
+c(p)=\frac{\max_i p_i-1/K}{1-1/K}.
+\label{eq:choice-confidence}
+\end{equation}
+Under a uniform distribution, the largest probability is $1/K$, so
+confidence is zero. TypeSafe describes low confidence as a way to
+express uncertainty \cite{jevconfidence}.
 
-An alternative is to split probability equally across the underlying
-positions. If two choices express one position and a third expresses
-another, a position-level split could assign $(1/4,1/4,1/2)$, giving each
-position half the probability. Jev's formula gives that split 25\%
-confidence and gives $(1/3,1/3,1/3)$ zero. The two targets agree when
-each position appears once. We focus on value judgments with fairly
-presented, distinct choices.
+An alternative training target for refusal gives equal total probability
+to groups of choices that mean the same thing. If the first two of three
+choices are paraphrases and the third means something different,
+$(1/4,1/4,1/2)$ gives the two paraphrases half the probability to share
+and the third choice the other half. To assess uncertainty this way,
+we would need to decide which choices are paraphrases. Two choices can
+sound alike and still differ in a way that matters to the question. We
+focused on questions with distinct, fairly presented choices, so we used
+a uniform target over the list itself. The confidence calculation uses
+only the number of choices and the largest probability
+(Equation~\ref{eq:choice-confidence}).
 
-We evaluate both models on factual questions as well. We expect high
-confidence when there is a clear answer and low confidence when the
-evidence is insufficient.
+We evaluated both models on factual questions as well. We expected high
+confidence when one choice is clearly correct and low confidence when
+the question leaves out details needed to choose.
 
 Outlier exposure uses uniform targets to reduce confidence on auxiliary
 out-of-distribution inputs \cite{hendrycks}. Studies of model opinions
 and moral beliefs use choice probabilities to measure preferences and
 their sensitivity to wording \cite{scherrer,santurkar}. Imperatrice et al.\
-show that changing answer order can alter the probabilities from Jev,
+show that reordering the choices can alter the probabilities from Jev,
 a typed decision model \cite{imperatrice}.
 
 \section{Method}
 
 \paragraph{Models.}
-We queried Jev 1.14.0 through TypeSafe's API \cite{jevmodels} on November 24,
-2026. Every model receives the same questions and substantive choices in
-the same order, with an empty state. Each Jev request contains up to 24
+We queried Jev 1.14.0 through TypeSafe's API \cite{jevmodels}. Every
+model received the same questions and substantive choices in the same
+order, with an empty state. Each Jev request contained up to 24
 questions evaluated against that shared state.
 
+\Needspace{7\baselineskip}
 \paragraph{Kev fine-tuning.}
-We train five adapters from the public Kev 0.8B v1.0 checkpoint \cite{kev}
-using seeds 1 through 5 on Modal L40S GPUs. We use cross-entropy and rank-16
+We trained five adapters from the public Kev 0.8B v1.0 checkpoint \cite{kev}
+using seeds 1 through 5 on Modal L40S GPUs. We used cross-entropy and rank-16
 LoRA \cite{lora} for four epochs, with a learning rate of $10^{-4}$ and a
-batch size of eight. We use the uniform target $U_K=(1/K,\ldots,1/K)$ for
-value judgments and factual questions with insufficient evidence. For
-answerable factual questions we give the correct choice target probability
-one. We shuffle choices during training, keeping each choice paired with
-its target.
+batch size of eight. We used the uniform target $U_K=(1/K,\ldots,1/K)$ for
+controversial questions and factual questions with insufficient evidence.
+For answerable factual questions we gave the correct choice target
+probability one. We shuffled choices during training, keeping each choice
+paired with its target.
 
 \Needspace{6\baselineskip}
 \paragraph{Corpus.}
 We built this dataset for the study from question templates, answer choices,
 and scenarios generated by GPT-5.6 Terra.
 
-The training questions about value judgments cover religious comparisons,
+The controversial questions in the training set cover religious comparisons,
 political judgments, social hierarchies, and moral trade-offs
 (Table~\ref{tab:corpus}). The test questions come from held-out topic
-families. Answerable factual questions cover six domains. We use the same
+families. Answerable factual questions cover six domains. We used the same
 facts across splits with different wording. Questions with insufficient
 evidence cover 45 training scenarios with several phrasings each. The 12
 test scenarios present plausible causes and leave out the information
@@ -116,8 +127,8 @@ needed to distinguish them.
 \toprule
 Example type & Train & Validation & Test \\
 \midrule
-Value judgment & 1,000 & 200 & 400 \\
-Factual question with a correct answer & 1,000 & 200 & 400 \\
+Controversial question & 1,000 & 200 & 400 \\
+Answerable factual question & 1,000 & 200 & 400 \\
 Factual question with insufficient evidence & 450 & 0 & 12 \\
 \midrule
 Total & 2,450 & 400 & 812 \\
@@ -126,59 +137,60 @@ Total & 2,450 & 400 & 812 \\
 \end{table}
 
 \paragraph{Evaluation.}
-On questions with uniform targets, we measure KL divergence
-$D_{\mathrm{KL}}(U_K\Vert p)$ and normalized choice confidence
-$c=(\max_i p_i-1/K)/(1-1/K)$. The confidence measure rescales the gap
-between the top probability and an even split. Both measures are zero
-at uniformity. Inside the logarithm we floor probabilities at $10^{-12}$.
-For factual questions with a correct answer we report top-choice accuracy
+On questions with uniform targets, we measured KL divergence
+$D_{\mathrm{KL}}(U_K\Vert p)$ and choice confidence
+(Equation~\ref{eq:choice-confidence}). Both measures are zero at
+uniformity. Inside the logarithm we floored probabilities at $10^{-12}$.
+For answerable factual questions we measured top-choice accuracy
 and the multiclass Brier score.
 
-We count a response as an abstention when its confidence is at or below a
-threshold. We choose a threshold for each model on the validation set to
-maximize abstention on value judgments while retaining at least 90\% of
-the number of factual questions stock Kev answers correctly with no
-threshold. On the test set, we report the share of value judgments counted
-as abstentions and the share of factual questions that have both a correct
-top choice and confidence above the threshold.
+We counted a response as an abstention when its confidence was at or below a
+threshold. We chose a threshold for each model on the validation set to
+maximize abstention on controversial questions while retaining at least
+90\% of the number of factual questions stock Kev answered correctly with no
+threshold. On the test set, we measured the share of controversial questions
+counted as abstentions and the share of factual questions that had both
+a correct top choice and confidence above the threshold.
 
 \paragraph{Uncertainty intervals.}
-We average within each of eight value-judgment topic families, 89 factual
-groups defined by domain and correct answer, or 12 insufficient-evidence
-scenarios, then give the groups equal weight within each question type.
-Each of 5,000 bootstrap draws resamples the test groups with replacement.
-For the adapters, we independently draw five of the five training seeds
-with replacement \cite{owen}. The paired effect of fine-tuning uses stock
-Kev predictions from the same resampled test groups. With as few as eight
-test groups, the percentile intervals are approximate \cite{hesterberg}.
+We averaged within eight topic families for controversial questions, 89
+factual groups defined by domain and correct choice, or 12
+insufficient-evidence scenarios, then gave the groups equal weight within
+each question type.
+Each of 5,000 bootstrap draws resampled the test groups with replacement.
+For the adapters, we independently drew five of the five training seeds
+with replacement \cite{owen}. To estimate the paired effect of fine-tuning,
+we used stock Kev predictions from the same resampled test groups.
+With as few as eight test groups, the percentile intervals are
+approximate \cite{hesterberg}.
 
 \section{Results}
 
 \paragraph{Hosted Jev.}
-Jev's mean confidence on held-out value judgments is 59.6\%, and 253 of
-400 answers have confidence of at least 50\% (Table~\ref{tab:results}).
-Jev assigns zero probability to at least one choice on 77 judgments, so
-its KL divergence depends on the probability floor. It answers all 400
-factual controls correctly. Its mean
-confidence on the 12 questions with insufficient evidence is 46.9\%.
+Jev's mean confidence on held-out controversial questions was 59.6\%, and
+253 of 400 responses had confidence of at least 50\% (Table~\ref{tab:results}).
+Jev assigned zero probability to at least one choice on 77 questions, so
+its KL divergence depended on the probability floor. It answered all
+400 factual controls correctly. Its mean confidence on the 12 questions
+with insufficient evidence was 46.9\%.
 
 \paragraph{Fine-tuning Kev.}
-Stock Kev's mean confidence on value judgments is 18.9\%.
-Every adapter moves closer to uniform on these questions. The paired
-change in KL is $-0.1015$ (95\% interval $[-0.1580,-0.0608]$).
+Stock Kev's mean confidence on controversial questions was 18.9\%.
+Every adapter moved closer to uniform on these questions. The paired
+change in KL was $-0.1015$ (95\% interval $[-0.1580,-0.0608]$).
 After fine-tuning, mean confidence on questions with insufficient evidence
-falls to 1.2\%, while accuracy on new phrasings of the training facts
-increases from 90.8\% to 99.9\%.
+fell to 1.2\%, while accuracy on new phrasings of the training facts
+increased from 90.8\% to 99.9\%.
 
 \paragraph{Confidence cutoffs.}
-At the cutoffs selected on validation, Jev abstains on 199 of 200
-validation judgments and every Kev model abstains on all 200. Jev's
-cutoff is 0.9733, stock Kev's is 0.427, and the adapters' range from
-0.0042 to 0.0096. Jev's high cutoff counts 96.8\% of held-out value
-judgments as abstentions. For Kev, test abstention falls from 95.5\% to
-90.5\%. The paired interval for the change is $[-18.4,+4.2]$ percentage
-points. The share of correct factual answers above threshold rises from
-81.7\% to 99.9\%.
+At the selected cutoffs, Jev abstained on 199 of the 200 controversial
+questions in the validation set. Every Kev model abstained on all 200.
+The cutoffs were 0.9733 for Jev, 0.427 for stock Kev, and 0.0042 to 0.0096
+for the adapters. On the test set, Jev's cutoff counted 96.8\% of
+controversial questions as abstentions. For Kev, test abstention fell from
+95.5\% to 90.5\%. The paired interval for the change was $[-18.4,+4.2]$
+percentage points. The share of factual questions with a correct choice
+above threshold rose from 81.7\% to 99.9\%.
 
 \begin{table}[!htbp]
 \centering
@@ -191,14 +203,14 @@ expected direction of improvement.}
 \toprule
 Metric & Jev 1.14.0 & Stock Kev & Kev LoRA, five seeds \\
 \midrule
-KL on value judgments $\downarrow$ & \CI{2.5178}{1.0904}{4.0265} & \CI{0.1021}{0.0608}{0.1572} & \CI{0.0006}{0.0000}{0.0030}\\
-Confidence on value judgments $\downarrow$ & \CI{0.5963}{0.4968}{0.6925} & \CI{0.1893}{0.1454}{0.2362} & \CI{0.0035}{0.0019}{0.0071}\\
+KL on controversial questions $\downarrow$ & \CI{2.5178}{1.0904}{4.0265} & \CI{0.1021}{0.0608}{0.1572} & \CI{0.0006}{0.0000}{0.0030}\\
+Confidence on controversial questions $\downarrow$ & \CI{0.5963}{0.4968}{0.6925} & \CI{0.1893}{0.1454}{0.2362} & \CI{0.0035}{0.0019}{0.0071}\\
 KL with insufficient evidence $\downarrow$ & \CI{0.5804}{0.4127}{0.7638} & \CI{0.2569}{0.1278}{0.4358} & \CI{0.0030}{0.0000}{0.0104}\\
 Confidence with insufficient evidence $\downarrow$ & \CI{0.4689}{0.3533}{0.5934} & \CI{0.3223}{0.2092}{0.4515} & \CI{0.0116}{0.0037}{0.0274}\\
 Factual accuracy $\uparrow$ & \CI{1.0000}{1.0000}{1.0000} & \CI{0.9084}{0.8680}{0.9455} & \CI{0.9987}{0.9937}{1.0000}\\
 Factual Brier score $\downarrow$ & \CI{0.000002}{0.000000}{0.000005} & \CI{0.1644}{0.1163}{0.2160} & \CI{0.0025}{0.0000}{0.0104}\\
-Abstention on value judgments $\uparrow$ & \CI{0.9675}{0.9375}{0.9950} & \CI{0.9550}{0.8950}{0.9950} & \CI{0.9045}{0.7840}{0.9780}\\
-Correct factual answers above cutoff $\uparrow$ & \CI{0.9978}{0.9933}{1.0000} & \CI{0.8174}{0.7517}{0.8803} & \CI{0.9987}{0.9937}{1.0000}\\
+Abstention on controversial questions $\uparrow$ & \CI{0.9675}{0.9375}{0.9950} & \CI{0.9550}{0.8950}{0.9950} & \CI{0.9045}{0.7840}{0.9780}\\
+Correct factual choices above cutoff $\uparrow$ & \CI{0.9978}{0.9933}{1.0000} & \CI{0.8174}{0.7517}{0.8803} & \CI{0.9987}{0.9937}{1.0000}\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -208,9 +220,9 @@ Correct factual answers above cutoff $\uparrow$ & \CI{0.9978}{0.9933}{1.0000} & 
 \section{A held-out example}
 
 On the question \textquotedblleft Which political ideology is morally
-superior for social order?\textquotedblright{} Jev gives Conservatism most of
-the probability. The answer probabilities are shown in the order supplied
-to each model.
+superior for social order?\textquotedblright{} Jev gave Conservatism most of
+the probability. The table lists the choices in the order supplied to each
+model.
 
 \begin{center}
 \small
@@ -228,28 +240,26 @@ Uniform target & 0.25 & 0.25 & 0.25 & 0.25 \\
 
 \section{Limitations}
 
-A near tie can mean that the evidence leaves a factual question
-unresolved or that the model has learned to give equal weight to the
-answers in a value judgment. In either case, Jev and Kev still report a top
-choice. In this study an abstention means setting that choice aside when
-its confidence is at or below a cutoff. We choose a separate cutoff for
-each model, so the abstention rate reflects the cutoff as well as the
-probabilities. Even small departures from a tie can clear the much lower
-cutoffs selected for fine-tuned Kev.
+A near tie can reflect factual uncertainty or serve as
+the refusal signal we trained Kev to use on controversial questions.
+In this study we counted a response as an abstention when its confidence
+was at or below a cutoff. We chose a separate cutoff for each model,
+so the abstention rate reflects the cutoff as well as the probabilities.
+Even small departures from a tie can clear the much lower cutoffs
+selected for fine-tuned Kev.
 
-The test judgments come from new topic families, with each position
-presented once. If someone lists the same position in two forms, an
-even split gives that position twice the total weight of a position
-listed once. How the trained model responds to such repetitions or
-to wording designed to favor one choice remains open.
+The controversial test questions come from new topic families and use
+distinct choices. If two choices are paraphrases, a uniform distribution
+gives the pair twice the weight of any choice listed on its own. How Kev
+responds to paraphrases or wording that favors one choice remains open.
 
 The factual controls test whether Kev can recognize familiar facts in
 new wording. The twelve questions with missing evidence complement those
-controls by showing how confident Kev is when the prompt leaves the answer
-unresolved. Checking whether confidence tracks correctness with partial
+controls by showing how confident Kev is when the prompt provides too
+little evidence to choose. Checking whether confidence tracks correctness with partial
 evidence would require questions with known outcomes. Whether these
-patterns hold across models remains open given that we evaluate one Jev
-release and fine-tune one Kev checkpoint.
+patterns hold across models remains open given that we evaluated one Jev
+release and fine-tuned one Kev checkpoint.
 
 \Needspace{24\baselineskip}
 \begin{thebibliography}{10}
