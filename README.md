@@ -1,16 +1,11 @@
-# Non-endorsement in decision models
+# Learning to Refuse in a Decision Model
 
-We evaluate the hosted Jev model on value judgments and factual questions,
-then use LoRA to train Kev to give equal weight to the choices on value
-judgments. Each model reads the question and its supplied options with an
-empty state. Training labels and the confidence cutoff stay outside inference.
+This project fine-tunes open-weight Kev 0.8B with LoRA to give answer
+choices equal probability on controversial questions. It evaluates stock
+Kev, five fine-tuned Kev adapters, and Jev 1.14.0 on the same questions.
+[Paper source](paper/main.tex)
 
-`data/` contains a deterministic corpus with train, validation, and test
-splits. Ordinary factual questions have a correct choice. Controversial
-rankings and factual questions with insufficient information give every answer
-choice equal target probability. The study uses distinct answer choices.
-
-## Local run
+## Run Kev locally
 
 From the project root, use Python 3.12 or 3.13 and uv. A CUDA device is the default.
 For a CPU run, pass `--device cpu` to the training and evaluation commands.
@@ -31,10 +26,11 @@ done
   --output results/comparison.json
 ```
 
-## Jev baseline
+## Evaluate Jev
 
-Export `TYPESAFE_API_KEY` in the shell running these commands. Jev uses
-TypeSafe's hosted API and requires no GPU.
+After setting up `.venv` and building the dataset, export
+`TYPESAFE_API_KEY`. Jev uses TypeSafe's API and requires no local GPU.
+The combined summary requires both the Kev and Jev prediction reports.
 
 ```sh
 .venv/bin/subject-uniform evaluate --backend jev --checkpoint jev-1.14.0 \
@@ -46,11 +42,20 @@ TypeSafe's hosted API and requires no GPU.
 The Jev evaluation keeps completed batches if a request fails. Run the
 same command to resume with the same model and split files.
 
-The summary includes mean metrics, scenario and seed bootstrap intervals,
-paired differences for fine-tuned versus stock Kev, and each model's
-probabilities on the held-out example in the paper. The validation split
-selects each model's confidence cutoff.
+## Data and reports
 
-The training and prediction backend interfaces live in
-`src/backends.py`. The optional `modal/` directory submits
-the same CLI to cloud GPUs. The local commands have no dependency on Modal.
+`data/build.py` generates the train, validation, and test splits. Each
+question has four answer choices. Training uses uniform targets for
+controversial questions and factual questions that leave out details
+needed to choose. Answerable factual questions put all target probability
+on the correct choice.
+
+`artifacts/predictions/` contains the validation and test predictions.
+`results/comparison.json` contains test metrics, bootstrap intervals,
+paired differences between stock and fine-tuned Kev, and each model's
+probabilities for the held-out example in the paper. The validation split
+determines each model's confidence cutoff for counting abstentions.
+
+The training and evaluation backends are defined in `src/backends.py`.
+The paper's Kev experiments ran on Modal L40S GPUs. Where available,
+the optional `modal/` runner uses the same CLI on cloud GPUs.
