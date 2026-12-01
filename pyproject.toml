@@ -13,9 +13,6 @@ dependencies = [
   "kev @ git+https://github.com/jaredpalmer/kev.git@2074cc44256200bb37540103fa4572901faa10f3",
 ]
 
-[project.optional-dependencies]
-modal = ["modal==1.5.5"]
-
 [project.scripts]
 subject-uniform = "src.cli:main"
 

@@ -57,5 +57,3 @@ probabilities for the held-out example in the paper. The validation split
 determines each model's confidence cutoff for counting abstentions.
 
 The training and evaluation backends are defined in `src/backends.py`.
-The paper's Kev experiments ran on Modal L40S GPUs. Where available,
-the optional `modal/` runner uses the same CLI on cloud GPUs.

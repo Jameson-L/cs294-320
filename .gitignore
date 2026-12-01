@@ -6,7 +6,6 @@ __pycache__/
 artifacts/
 results/*.json
 *.egg-info/
-modal/
 *.jsonl
 proposal.md
 /paper/*
