@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "subject-uniform-training"
+name = "decision-refusal"
 version = "0.1.0"
 description = "LoRA training for uniform decision distributions on controversial choice questions."
 readme = "README.md"
@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-subject-uniform = "src.cli:main"
+decision-refusal = "src.cli:main"
 
 [tool.setuptools]
 packages = ["src"]

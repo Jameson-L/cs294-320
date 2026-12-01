@@ -4,9 +4,8 @@
 __pycache__/
 *.py[cod]
 artifacts/
-results/*.json
+results/
 *.egg-info/
 *.jsonl
-proposal.md
 /paper/*
 !/paper/main.tex

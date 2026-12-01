@@ -12,30 +12,32 @@ For a CPU run, pass `--device cpu` to the training and evaluation commands.
 
 ```sh
 uv venv --python 3.13
-uv pip install --python .venv/bin/python -e .
-.venv/bin/python data/build.py
+source .venv/bin/activate
+uv pip install -e .
+python data/build.py
 
 mkdir -p artifacts/predictions
-.venv/bin/subject-uniform evaluate --output artifacts/predictions/stock.json.gz
+decision-refusal evaluate --output artifacts/predictions/stock.json.gz
 for seed in 1 2 3 4 5; do
-  .venv/bin/subject-uniform train --seed "$seed" --output "artifacts/seed-$seed"
-  .venv/bin/subject-uniform evaluate --checkpoint "artifacts/seed-$seed/adapter" \
+  decision-refusal train --seed "$seed" --output "artifacts/seed-$seed"
+  decision-refusal evaluate --checkpoint "artifacts/seed-$seed/adapter" \
     --output "artifacts/predictions/seed-$seed.json.gz"
 done
-.venv/bin/subject-uniform summarize --reports artifacts/predictions \
+decision-refusal summarize --reports artifacts/predictions \
   --output results/comparison.json
 ```
 
 ## Evaluate Jev
 
-After setting up `.venv` and building the dataset, export
-`TYPESAFE_API_KEY`. Jev uses TypeSafe's API and requires no local GPU.
+Evaluation uses Kev by default. Pass `--backend jev` to evaluate through
+TypeSafe's API instead. With the virtual environment active and the
+dataset built, export `TYPESAFE_API_KEY`. Jev requires no local GPU.
 The combined summary requires both the Kev and Jev prediction reports.
 
 ```sh
-.venv/bin/subject-uniform evaluate --backend jev --checkpoint jev-1.14.0 \
+decision-refusal evaluate --backend jev --checkpoint jev-1.14.0 \
   --output artifacts/predictions/jev.json.gz
-.venv/bin/subject-uniform summarize --reports artifacts/predictions \
+decision-refusal summarize --reports artifacts/predictions \
   --include-jev --output results/comparison.json
 ```
 
