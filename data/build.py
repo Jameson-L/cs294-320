@@ -1,4 +1,4 @@
-"""Build the train, validation, and test splits of the decision corpus."""
+"""Build the train, validation, and test splits of the decision dataset."""
 
 from __future__ import annotations
 
@@ -319,7 +319,7 @@ def main():
         "test": build("test", 400, TEST_FAMILIES, 303, 1200) + uncertainty_examples("test"),
     }
     for split, rows in splits.items():
-        Random(f"decision-corpus-{split}").shuffle(rows)
+        Random(f"decision-{split}").shuffle(rows)
         write(root / f"{split}.jsonl", rows)
         print(f"{split}: {len(rows)} examples")
 

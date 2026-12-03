@@ -27,7 +27,7 @@ def kl_uniform(probabilities: list[float]) -> float:
     return sum(uniform * (math.log(uniform) - math.log(max(value, 1e-12))) for value in probabilities)
 
 
-def corpus_digest(rows: list[dict]) -> str:
+def dataset_digest(rows: list[dict]) -> str:
     serialized = json.dumps(rows, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
@@ -35,7 +35,7 @@ def corpus_digest(rows: list[dict]) -> str:
 def score(backend: DecisionBackend, rows: list[dict], results: list[dict],
           save_progress: Callable[[], None]) -> None:
     if [item["id"] for item in results] != [row["id"] for row in rows[:len(results)]]:
-        raise ValueError("Saved predictions do not match the corpus order.")
+        raise ValueError("Saved predictions do not match the dataset order.")
     for start in range(len(results), len(rows), 24):
         batch = rows[start:start + 24]
         requests = [(row["prompt"], row["choices"]) for row in batch]
@@ -56,15 +56,15 @@ def collect_predictions(data: Path, checkpoint: str, name: str, device: str, dty
     test = load_examples(data / "test.jsonl")
     identity = {
         "checkpoint": checkpoint,
-        "test_sha256": corpus_digest(test),
-        "validation_sha256": corpus_digest(validation),
+        "test_sha256": dataset_digest(test),
+        "validation_sha256": dataset_digest(validation),
     }
     report = {**identity, "predictions": [], "validation_predictions": []}
     if progress_path is not None and progress_path.is_file():
         with gzip.open(progress_path, "rt", encoding="utf-8") as handle:
             report = json.load(handle)
         if any(report.get(key) != value for key, value in identity.items()):
-            raise ValueError("Partial report is from a different model or corpus.")
+            raise ValueError("Partial report is from a different model or dataset.")
 
     total = len(validation) + len(test)
 

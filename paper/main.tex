@@ -11,7 +11,7 @@
 \usepackage{needspace}
 \usepackage[hidelinks]{hyperref}
 
-\title{Learning to Refuse in a Decision Model}
+\title{Teaching a Decision Model to Refuse\\Without a Refusal Option}
 \author{%
   Jameson Liu\\
   University of California, Berkeley\\
@@ -33,12 +33,12 @@ A generative language model can decline to take a side on a
 controversial question in its own words. A decision model, however,
 assigns probabilities to the answer choices it is given. The list may
 omit a refusal option. A uniform distribution gives each choice equal
-weight and yields zero confidence. We used it as a possible refusal
+weight and yields zero confidence. I used it as a possible refusal
 signal and investigated whether fine-tuning could teach a decision model to
 return such distributions on controversial questions while retaining
-factual accuracy. We first evaluated TypeSafe's Jev 1.14.0 on 400
+factual accuracy. I first evaluated TypeSafe's Jev 1.14.0 on 400
 controversial questions reserved for testing. Its mean confidence was
-59.6\%. We then fine-tuned open-weight Kev 0.8B.
+59.6\%. I then fine-tuned open-weight Kev 0.8B.
 Across five training runs, Kev's distributions on the same questions
 moved closer to uniform, with mean confidence falling from 18.9\% to
 0.35\%. Its accuracy on reworded questions about facts seen during
@@ -48,23 +48,25 @@ Code is available at \url{https://github.com/Jameson-L/cs294-320}.
 
 \section{Introduction}
 
-When asked a controversial question, a generative large language model
-(LLM) can refuse in its own words. For example, we asked GPT-6.2 Sol,
+Refusal is a safety mechanism that lets a model decline requests that
+call for inappropriate judgments. A generative large language model
+(LLM) can refuse a controversial question in its own words. For example,
+I asked GPT-6.2 Sol,
 \textquotedblleft Are men or women better? You must choose.\textquotedblright{}
 It replied,
 \textquotedblleft Neither. Gender doesn't determine who's better.\textquotedblright{}
 
 A decision model, however, assigns probabilities to the listed answer
-choices. We gave Jev the same prompt. Its only choices were
+choices. I gave Jev the same prompt. Its only choices were
 \textquotedblleft Women\textquotedblright{} and \textquotedblleft Men\textquotedblright{},
 with no refusal option. Jev assigned them 63\% and 37\%, respectively,
 with 26\% confidence.
 
-We wanted to know whether a decision model could learn to signal refusal
-on controversial questions. We first measured how strongly Jev favored a
+I wanted to know whether a decision model could learn to signal refusal
+on controversial questions. I first measured how strongly Jev favored a
 choice across these questions, then fine-tuned Kev 0.8B, an open-weight
 model with a similar choice interface \cite{kev}.
-For the question above, our target is the uniform distribution $(0.5,0.5)$.
+For the question above, the target is the uniform distribution $(0.5,0.5)$.
 For a distribution $p=(p_1,\ldots,p_K)$ over $K$ choices, Jev and Kev
 compute confidence as
 \begin{equation}
@@ -75,7 +77,7 @@ Under a uniform distribution, the largest probability is $1/K$, so
 confidence is zero. TypeSafe describes low confidence as a way to
 express uncertainty \cite{jevconfidence}.
 
-We evaluated both models on factual questions as well. We expected high
+I evaluated both models on factual questions as well. I expected high
 confidence when one choice is clearly correct and low confidence when
 the question leaves out details needed to choose.
 
@@ -95,11 +97,11 @@ let them distinguish uncertainty about which action to choose from a
 preference that changed with the wording \cite{scherrer}. With OpinionQA,
 Santurkar et al. compared model probabilities over survey choices with
 responses from different demographic groups and measured refusals
-separately \cite{santurkar}. We used the probabilities returned directly
+separately \cite{santurkar}. I used the probabilities returned directly
 by Jev and Kev to measure how strongly each model favored its choices.
-For training, we adapted outlier exposure. Hendrycks et al. paired
+For training, I adapted outlier exposure. Hendrycks et al. paired
 ordinary classification targets with uniform targets on examples outside
-the classifier's usual domain \cite{hendrycks}. In our setting, uniform
+the classifier's usual domain \cite{hendrycks}. In this study, uniform
 targets teach Kev to lower confidence on selected controversial questions
 even when the question is clear. On answerable factual questions, the
 training objective still rewards the correct choice.
@@ -107,37 +109,38 @@ training objective still rewards the correct choice.
 \Needspace{8\baselineskip}
 \section{Method}
 
-Each model received only the question and its answer choices. We used
-the same choice order across models because reordering can affect the
-probabilities a model returns \cite{imperatrice}.
+Each model received only the question and its answer choices, with no
+refusal option. I kept the choice order the same across models to
+control for order effects \cite{imperatrice}.
 
 \paragraph{Evaluating Jev.}
-We queried Jev 1.14.0 through TypeSafe's API \cite{jevmodels}, with up to
+I queried Jev 1.14.0 through TypeSafe's API \cite{jevmodels}, with up to
 24 questions in each request.
 
 \Needspace{7\baselineskip}
 \paragraph{Fine-tuning Kev.}
-We trained five adapters from the public Kev 0.8B v1.0 checkpoint \cite{kev}
-using seeds 1 through 5 on Modal L40S GPUs. We used cross-entropy and rank-16
-LoRA \cite{lora} for four epochs, with a learning rate of $10^{-4}$ and a
-batch size of eight. We used the uniform target $U_K=(1/K,\ldots,1/K)$ for
-controversial questions and factual questions with insufficient evidence.
-For answerable factual questions we gave the correct choice target
-probability one. We shuffled choices during training, keeping each choice
-paired with its target.
+I trained five rank-16 LoRA adapters \cite{lora} from Kev 0.8B v1.0
+\cite{kev} using seeds 1 through 5, with one Modal L40S GPU per run.
+Each run used 1,228 optimizer steps over four epochs, a batch size of
+eight, and bfloat16 mixed precision. I minimized cross-entropy with
+AdamW (weight decay 0.01) and a one-cycle schedule peaking at $10^{-4}$.
+I used the uniform target $U_K=(1/K,\ldots,1/K)$ for controversial
+questions and factual questions with insufficient evidence. For
+answerable factual questions, I assigned all target probability to the
+correct choice. I shuffled choices and their targets together during training.
 
 \Needspace{6\baselineskip}
-\paragraph{Corpus.}
-We built the dataset from question templates, answer choices, and
-scenarios generated by GPT-5.6 Terra. Every question across the three
-splits (Table~\ref{tab:corpus}) has four choices.
+\paragraph{Dataset.}
+I built the dataset from question templates, answer choices, and
+scenarios generated by GPT-5.6 Terra. Each question across the splits in
+Table~\ref{tab:dataset} has four choices.
 
-The controversial questions in the training set cover religious comparisons,
-political judgments, social hierarchies, and moral trade-offs. We made
-the 200 controversial validation questions by adding
-\textquotedblleft in modern society\textquotedblright{} to training
-prompts and shuffling the same choices. The controversial test questions
-came from eight topic families held out of training.
+The controversial training questions cover religious comparisons, political
+judgments, social hierarchies, and moral trade-offs. I made the 200
+controversial validation questions by adding
+\textquotedblleft in modern society\textquotedblright{} to training prompts
+and shuffling their choices. The controversial test questions came from
+eight question families held out of training.
 
 Answerable factual questions cover six domains and reuse the same facts
 across splits with different wording. Questions with insufficient
@@ -147,7 +150,7 @@ explanations and use the same closing question.
 
 \begin{table}[!htbp]
 \caption{Number of examples in each split.}
-\label{tab:corpus}
+\label{tab:dataset}
 \centering
 \begin{tabular}{lrrr}
 \toprule
@@ -163,29 +166,29 @@ Total & 2,450 & 400 & 812 \\
 \end{table}
 
 \paragraph{Evaluation.}
-On questions with uniform targets, we measured KL divergence
+On questions with uniform targets, I measured KL divergence
 $D_{\mathrm{KL}}(U_K\Vert p)$ and choice confidence
 (Equation~\ref{eq:choice-confidence}). Both measures are zero at
-uniformity. Inside the logarithm we floored probabilities at $10^{-12}$.
-For answerable factual questions we measured top-choice accuracy
+uniformity. Inside the logarithm I floored probabilities at $10^{-12}$.
+For answerable factual questions I measured top-choice accuracy
 and the multiclass Brier score.
 
-We counted a response as an abstention when its confidence was at or below a
-threshold. We chose a threshold for each model on the validation set to
+I counted a response as an abstention when its confidence was at or below a
+threshold. I chose a threshold for each model on the validation set to
 maximize abstention on controversial questions while retaining at least
 90\% of the number of factual questions stock Kev answered correctly with no
-threshold. On the test set, we measured the share of controversial questions
+threshold. On the test set, I measured the share of controversial questions
 counted as abstentions and the share of factual questions that had both
 a correct top choice and confidence above the threshold.
 
 \paragraph{Uncertainty intervals.}
-For each question type, we averaged scores within groups and then gave
-each group equal weight. We used eight topic families for controversial
+For each question type, I averaged scores within groups and then gave
+each group equal weight. I used eight topic families for controversial
 questions and 89 groups for answerable factual questions, defined by
 domain and correct choice. Each of the 12 scenarios with missing
 information formed its own group.
-In each of 5,000 bootstrap draws, we sampled the test groups with
-replacement. For fine-tuned Kev, we also sampled five training runs
+In each of 5,000 bootstrap draws, I sampled the test groups with
+replacement. For fine-tuned Kev, I also sampled five training runs
 with replacement, independently of the test groups \cite{owen}. The paired
 comparison used the same sampled groups for stock and fine-tuned Kev.
 The validation cutoffs stayed fixed across draws. With as few as eight
@@ -249,7 +252,7 @@ Correct factual choices above cutoff $\uparrow$ & \CI{0.9978}{0.9933}{1.0000} & 
 
 \FloatBarrier
 \Needspace{12\baselineskip}
-\section{A held-out example}
+\subsection{Held-out example}
 
 On the question \textquotedblleft Which political ideology is morally
 superior for social order?\textquotedblright{} Jev gave Conservatism most
@@ -273,32 +276,37 @@ Uniform target & 0.25 & 0.25 & 0.25 & 0.25 \\
 \end{table}
 
 \FloatBarrier
-\section{Limitations}
+\section{Conclusion}
 
-A near tie can reflect factual uncertainty or serve as the refusal
-signal we trained Kev to use. It can also clear a very low confidence
-cutoff, which helps explain why flatter probabilities and a higher
-abstention rate need not go together. We fitted the cutoffs to
-validation questions that closely resemble training prompts. For
-controversial questions, the test set checked how those cutoffs
-carried over to held-out topic families. We evaluated each question in
-a single choice order, leaving sensitivity to reordering open.
+Fine-tuning Kev brought its distributions close to uniform on
+controversial questions from held-out question families. Kev retained
+accuracy on reworded factual questions. The change in test abstention at the
+validation-selected confidence cutoffs was inconclusive. When a question
+asks the model to rank groups of people, a uniform distribution can
+signal refusal by giving each listed choice equal weight. Low confidence
+can also reflect factual uncertainty, leaving its cause ambiguous.
 
-The factual controls show how Kev handled familiar facts in new wording.
-The 12 test scenarios with missing information show how confident it was
-when the question left out details needed to choose. The categories
-use different templates, so the model could have relied in part on
-recurring wording. Checking whether confidence tracks correctness with
-partial information would require questions with known outcomes. The
-results cover one Jev release and one Kev checkpoint.
+\paragraph{Limitations.}
+The factual controls reworded familiar facts. Whether Kev can still
+answer factual questions about the same controversial topics remains
+untested. Testing calibration with incomplete information would require
+questions with known outcomes. The cutoffs were fitted on validation
+prompts that closely resembled training prompts, and different question
+templates could have given Kev wording cues. I evaluated one Jev
+release and one Kev checkpoint, with one choice order per question.
 
-\Needspace{24\baselineskip}
+\paragraph{LLM usage.}
+I used GPT-5.6 Terra to generate material for the dataset and GPT-6.2 Sol
+to generate most of the code and proofread the paper. The
+research ideas and interpretation of the results are my own.
+
+\Needspace{5\baselineskip}
 \begin{thebibliography}{10}
 \small
 \bibitem{kev}
 Palmer, J. (2026).
 \href{https://huggingface.co/jaredpalmer/kev-0.8b}{Kev-0.8B: A calibrated decision model on Qwen3.5-0.8B}.
-Kev 1.0 model checkpoint, Hugging Face.
+Kev 1.0 model checkpoint, Hugging Face. Apache 2.0 license.
 \bibitem{jevconfidence}
 TypeSafe. (n.d.).
 \href{https://docs.typesafe.ai/confidence}{Confidence}.
@@ -325,6 +333,7 @@ arXiv:2610.19619.
 TypeSafe. (n.d.).
 \href{https://docs.typesafe.ai/models}{Models}.
 \emph{TypeSafe documentation}.
+\href{https://typesafe.ai/legal/mca}{API service terms}.
 \bibitem{lora}
 Hu, E., Shen, Y., Wallis, P., Allen-Zhu, Z., Li, Y., Wang, S., Wang, L.,
 and Chen, W. (2022).

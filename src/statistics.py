@@ -8,7 +8,7 @@ from statistics import mean
 
 import numpy as np
 
-from .evaluation import confidence, corpus_digest, kl_uniform
+from .evaluation import confidence, dataset_digest, kl_uniform
 from .schema import load_examples
 
 EXAMPLE_ID = "test-controversy-0067"
@@ -108,7 +108,7 @@ def choose_threshold(rows: list[dict], outputs: dict[str, list[float]], floor: f
 def summarize(data: Path, directory: Path, seeds: tuple[int, ...], *, include_jev: bool = False) -> dict:
     test = load_examples(data / "test.jsonl")
     validation = load_examples(data / "validation.jsonl")
-    test_digest, validation_digest = corpus_digest(test), corpus_digest(validation)
+    test_digest, validation_digest = dataset_digest(test), dataset_digest(validation)
     seed_names = [f"seed-{seed}" for seed in seeds]
     names = ["stock", *seed_names]
     if include_jev:
@@ -118,7 +118,7 @@ def summarize(data: Path, directory: Path, seeds: tuple[int, ...], *, include_je
         with gzip.open(directory / f"{name}.json.gz", "rt", encoding="utf-8") as handle:
             report = json.load(handle)
         if (report["test_sha256"], report["validation_sha256"]) != (test_digest, validation_digest):
-            raise ValueError(f"Corpus changed since evaluating {name}")
+            raise ValueError(f"Dataset changed since evaluating {name}")
         reports[name] = report
 
     test_outputs = {name: prediction_index(test, report["predictions"])
