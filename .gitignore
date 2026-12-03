@@ -9,3 +9,4 @@ results/
 *.jsonl
 /paper/*
 !/paper/main.tex
+/template

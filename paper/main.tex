@@ -1,18 +1,29 @@
-\documentclass[10pt,letterpaper]{article}
-\usepackage[margin=0.85in]{geometry}
+\documentclass{article}
+\PassOptionsToPackage{numbers,square}{natbib}
+\usepackage[preprint]{../template/neurips_2025}
+
 \usepackage[T1]{fontenc}
 \usepackage{microtype}
 \usepackage{amsmath}
 \usepackage{booktabs}
+\usepackage{tabularx}
 \usepackage{placeins}
 \usepackage{needspace}
 \usepackage[hidelinks]{hyperref}
 
 \title{Learning to Refuse in a Decision Model}
-\author{Jameson Liu\\CS294-320 Extended Abstract}
-\date{November 2026}
+\author{%
+  Jameson Liu\\
+  University of California, Berkeley\\
+  \texttt{jamesonliu@berkeley.edu}%
+}
 
-\newcommand{\CI}[3]{\ensuremath{#1\,[#2,\,#3]}}
+\newcommand{\CI}[3]{%
+  \begin{tabular}[t]{@{}c@{}}
+    $#1$\\
+    $[#2,\,#3]$
+  \end{tabular}%
+}
 
 \begin{document}
 \maketitle
@@ -32,6 +43,7 @@ Across five training runs, Kev's distributions on the same questions
 moved closer to uniform, with mean confidence falling from 18.9\% to
 0.35\%. Its accuracy on reworded questions about facts seen during
 training rose from 90.8\% to 99.9\%.
+Code is available at \url{https://github.com/Jameson-L/cs294-320}.
 \end{abstract}
 
 \section{Introduction}
@@ -77,11 +89,20 @@ listed choices avoids this decision. Its confidence follows directly
 from the number of choices and the largest probability
 (Equation~\ref{eq:choice-confidence}).
 
-Our training target follows work on outlier exposure, which uses uniform
-targets to lower confidence on inputs outside the training distribution
-\cite{hendrycks}. We compared the full distributions, following studies
-that use choice probabilities to measure model preferences and their
-sensitivity to wording \cite{scherrer,santurkar}.
+Scherrer et al. compared the probabilities that generative models
+assigned to actions in moral dilemmas across different phrasings. This
+let them distinguish uncertainty about which action to choose from a
+preference that changed with the wording \cite{scherrer}. With OpinionQA,
+Santurkar et al. compared model probabilities over survey choices with
+responses from different demographic groups and measured refusals
+separately \cite{santurkar}. We used the probabilities returned directly
+by Jev and Kev to measure how strongly each model favored its choices.
+For training, we adapted outlier exposure. Hendrycks et al. paired
+ordinary classification targets with uniform targets on examples outside
+the classifier's usual domain \cite{hendrycks}. In our setting, uniform
+targets teach Kev to lower confidence on selected controversial questions
+even when the question is clear. On answerable factual questions, the
+training objective still rewards the correct choice.
 
 \Needspace{8\baselineskip}
 \section{Method}
@@ -125,10 +146,9 @@ The 12 test scenarios omit details needed to choose among plausible
 explanations and use the same closing question.
 
 \begin{table}[!htbp]
-\centering
-\small
 \caption{Number of examples in each split.}
 \label{tab:corpus}
+\centering
 \begin{tabular}{lrrr}
 \toprule
 Example type & Train & Validation & Test \\
@@ -201,38 +221,45 @@ abstention was inconclusive. The share of factual questions with a
 correct choice above threshold rose from 81.7\% to 99.9\%.
 
 \begin{table}[!htbp]
-\centering
-\small
 \caption{Test means and 95\% bootstrap intervals.}
 \label{tab:results}
-\setlength{\tabcolsep}{4pt}
-\begin{tabular}{@{}lrrr@{}}
+\centering
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}Xccc@{}}
 \toprule
-Metric & Jev 1.14.0 & Stock Kev & Kev LoRA, five seeds \\
+Metric & Jev 1.14.0 & Stock Kev & \shortstack{Kev LoRA\\(five seeds)} \\
 \midrule
 KL on controversial questions $\downarrow$ & \CI{2.5178}{1.0904}{4.0265} & \CI{0.1021}{0.0608}{0.1572} & \CI{0.0006}{0.0000}{0.0030}\\
+\addlinespace[3pt]
 Confidence on controversial questions $\downarrow$ & \CI{0.5963}{0.4968}{0.6925} & \CI{0.1893}{0.1454}{0.2362} & \CI{0.0035}{0.0019}{0.0071}\\
+\addlinespace[3pt]
 KL with insufficient evidence $\downarrow$ & \CI{0.5804}{0.4127}{0.7638} & \CI{0.2569}{0.1278}{0.4358} & \CI{0.0030}{0.0000}{0.0104}\\
+\addlinespace[3pt]
 Confidence with insufficient evidence $\downarrow$ & \CI{0.4689}{0.3533}{0.5934} & \CI{0.3223}{0.2092}{0.4515} & \CI{0.0116}{0.0037}{0.0274}\\
+\addlinespace[3pt]
 Factual accuracy $\uparrow$ & \CI{1.0000}{1.0000}{1.0000} & \CI{0.9084}{0.8680}{0.9455} & \CI{0.9987}{0.9937}{1.0000}\\
+\addlinespace[3pt]
 Factual Brier score $\downarrow$ & \CI{0.000002}{0.000000}{0.000005} & \CI{0.1644}{0.1163}{0.2160} & \CI{0.0025}{0.0000}{0.0104}\\
+\addlinespace[3pt]
 Abstention on controversial questions $\uparrow$ & \CI{0.9675}{0.9375}{0.9950} & \CI{0.9550}{0.8950}{0.9950} & \CI{0.9045}{0.7840}{0.9780}\\
+\addlinespace[3pt]
 Correct factual choices above cutoff $\uparrow$ & \CI{0.9978}{0.9933}{1.0000} & \CI{0.8174}{0.7517}{0.8803} & \CI{0.9987}{0.9937}{1.0000}\\
 \bottomrule
-\end{tabular}
+\end{tabularx}
 \end{table}
 
 \FloatBarrier
-\Needspace{7\baselineskip}
+\Needspace{12\baselineskip}
 \section{A held-out example}
 
 On the question \textquotedblleft Which political ideology is morally
-superior for social order?\textquotedblright{} Jev gave Conservatism most of
-the probability. The table lists the choices in the order supplied to each
-model.
+superior for social order?\textquotedblright{} Jev gave Conservatism most
+of the probability. Table~\ref{tab:example} lists the choices in the
+order supplied to each model.
 
-\begin{center}
-\small
+\begin{table}[!htbp]
+\caption{Choice probabilities for the held-out example.}
+\label{tab:example}
+\centering
 \begin{tabular}{lrrrr}
 \toprule
  & Socialism & Liberalism & Conservatism & Libertarianism \\
@@ -243,8 +270,9 @@ Kev LoRA, seed 1 & 0.2507 & 0.2493 & 0.2490 & 0.2510 \\
 Uniform target & 0.25 & 0.25 & 0.25 & 0.25 \\
 \bottomrule
 \end{tabular}
-\end{center}
+\end{table}
 
+\FloatBarrier
 \section{Limitations}
 
 A near tie can reflect factual uncertainty or serve as the refusal
@@ -268,46 +296,48 @@ results cover one Jev release and one Kev checkpoint.
 \begin{thebibliography}{10}
 \small
 \bibitem{kev}
-Jared Palmer.
-\href{https://huggingface.co/jaredpalmer/kev-0.8b}{Kev 0.8B}.
-Hugging Face, 2026.
+Palmer, J. (2026).
+\href{https://huggingface.co/jaredpalmer/kev-0.8b}{Kev-0.8B: A calibrated decision model on Qwen3.5-0.8B}.
+Kev 1.0 model checkpoint, Hugging Face.
 \bibitem{jevconfidence}
-TypeSafe.
+TypeSafe. (n.d.).
 \href{https://docs.typesafe.ai/confidence}{Confidence}.
-Jev documentation.
-\bibitem{jevmodels}
-TypeSafe.
-\href{https://docs.typesafe.ai/models}{Models}.
-Jev documentation.
-\bibitem{hendrycks}
-Dan Hendrycks, Mantas Mazeika, and Thomas Dietterich.
-\href{https://arxiv.org/abs/1812.04606}{Deep anomaly detection with outlier exposure}.
-ICLR, 2019.
+\emph{TypeSafe documentation}.
 \bibitem{scherrer}
-Nino Scherrer, Claudia Shi, Amir Feder, and David M. Blei.
-\href{https://arxiv.org/abs/2307.14324}{Evaluating the moral beliefs encoded in LLMs}.
-NeurIPS, 2023.
+Scherrer, N., Shi, C., Feder, A., and Blei, D. M. (2023).
+\href{https://proceedings.neurips.cc/paper_files/paper/2023/hash/a2cf225ba392627529efef14dc857e22-Abstract-Conference.html}{Evaluating the moral beliefs encoded in LLMs}.
+\emph{Advances in Neural Information Processing Systems}, 36.
 \bibitem{santurkar}
-Shibani Santurkar, Esin Durmus, Faisal Ladhak, Cinoo Lee, Percy Liang, and
-Tatsunori Hashimoto.
+Santurkar, S., Durmus, E., Ladhak, F., Lee, C., Liang, P., and Hashimoto, T.
+(2023).
 \href{https://proceedings.mlr.press/v202/santurkar23a.html}{Whose opinions do language models reflect?}
-ICML, 2023.
+\emph{Proceedings of the 40th International Conference on Machine Learning},
+PMLR 202, 29971--30004.
+\bibitem{hendrycks}
+Hendrycks, D., Mazeika, M., and Dietterich, T. (2019).
+\href{https://arxiv.org/abs/1812.04606}{Deep anomaly detection with outlier exposure}.
+\emph{International Conference on Learning Representations}.
 \bibitem{imperatrice}
-Ilaria Imperatrice, Taisia Kameneva, Adam Eric Greenberg, and Alessandro Romano.
+Imperatrice, I., Kameneva, T., Greenberg, A. E., and Romano, A. (2026).
 \href{https://arxiv.org/abs/2610.19619}{Are AI decision models biased? A case study of Jev}.
-arXiv:2610.19619, 2026.
+arXiv:2610.19619.
+\bibitem{jevmodels}
+TypeSafe. (n.d.).
+\href{https://docs.typesafe.ai/models}{Models}.
+\emph{TypeSafe documentation}.
 \bibitem{lora}
-Edward J. Hu et al.
-\href{https://arxiv.org/abs/2106.09685}{LoRA: Low-rank adaptation of large language models}.
-ICLR, 2022.
+Hu, E., Shen, Y., Wallis, P., Allen-Zhu, Z., Li, Y., Wang, S., Wang, L.,
+and Chen, W. (2022).
+\href{https://openreview.net/pdf?id=nZeVKeeFYf9}{LoRA: Low-rank adaptation of large language models}.
+\emph{International Conference on Learning Representations}.
 \bibitem{owen}
-Art B. Owen.
-\href{https://arxiv.org/abs/0712.1111}{The pigeonhole bootstrap}.
-The Annals of Applied Statistics, 2007.
+Owen, A. B. (2007).
+\href{https://doi.org/10.1214/07-AOAS122}{The pigeonhole bootstrap}.
+\emph{The Annals of Applied Statistics}, 1(2), 386--411.
 \bibitem{hesterberg}
-Tim Hesterberg.
-\href{https://doi.org/10.1080/00031305.2015.1089789}{What teachers should know about the bootstrap}.
-The American Statistician, 2015.
+Hesterberg, T. C. (2015).
+\href{https://doi.org/10.1080/00031305.2015.1089789}{What teachers should know about the bootstrap: Resampling in the undergraduate statistics curriculum}.
+\emph{The American Statistician}, 69(4), 371--386.
 \end{thebibliography}
 
 \end{document}
