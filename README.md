@@ -1,4 +1,4 @@
-# Learning to Refuse in a Decision Model
+# Teaching a Decision Model to Refuse Without a Refusal Option
 
 This project fine-tunes open-weight Kev 0.8B with LoRA to give answer
 choices equal probability on controversial questions. It evaluates stock
@@ -46,16 +46,24 @@ same command to resume with the same model and split files.
 
 ## Data and reports
 
-`data/build.py` generates the train, validation, and test splits. Each
-question has four answer choices. Training uses uniform targets for
-controversial questions and factual questions that leave out details
-needed to choose. Answerable factual questions put all target probability
-on the correct choice.
+`data/build.py` generates the train, validation, and test splits. Training
+uses uniform targets for controversial questions and ambiguous factual
+questions. Answerable factual questions put all target probability on
+the correct choice.
+
+Validation and test use different underlying facts and controversial
+question families from training and from each other. The test split
+includes ambiguous questions with varied wording, controversial and
+factual questions paired on the same topic and choices, and variants that
+change choice order or count. These
+diagnostics are evaluated separately from the main test questions.
 
 `artifacts/predictions/` contains the validation and test predictions.
 `results/comparison.json` contains test metrics, bootstrap intervals,
-paired differences between stock and fine-tuned Kev, and each model's
-probabilities for the held-out example in the paper. The validation split
-determines each model's confidence cutoff for counting abstentions.
+paired differences between stock and fine-tuned Kev, the choice-format
+and matched-topic results, and each model's probabilities for a held-out
+example. The validation split determines each model's confidence cutoff
+for counting abstentions. The cutoff curve also compares abstention
+across models at common correct factual response rates on the test split.
 
 The training and evaluation backends are defined in `src/backends.py`.
