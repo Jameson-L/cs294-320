@@ -17,7 +17,7 @@ DATA = ROOT / "data"
 DEFAULT_MODEL = "jaredpalmer/kev-0.8b@v1.0"
 DEFAULT_BASE = "Qwen/Qwen3.5-0.8B-Base"
 DEFAULT_BASE_REVISION = "dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68"
-SEEDS = (1, 2, 3, 4, 5)
+SEEDS = (0, 2, 4, 6, 8)
 
 
 def train(output: Path, seed: int, device: str, backend: str = "kev") -> Path:

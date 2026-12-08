@@ -18,7 +18,7 @@ python data/build.py
 
 mkdir -p artifacts/predictions
 decision-refusal evaluate --output artifacts/predictions/stock.json.gz
-for seed in 1 2 3 4 5; do
+for seed in 0 2 4 6 8; do
   decision-refusal train --seed "$seed" --output "artifacts/seed-$seed"
   decision-refusal evaluate --checkpoint "artifacts/seed-$seed/adapter" \
     --output "artifacts/predictions/seed-$seed.json.gz"
