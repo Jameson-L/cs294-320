@@ -35,10 +35,10 @@ A generative language model can decline to take a side on a
 controversial question in its own words. A decision model, however,
 assigns probabilities to the answer choices it is given. The list may
 omit a refusal option. A uniform distribution gives each choice equal
-weight and yields zero confidence. I used this as a possible refusal
+weight and yields zero confidence. We used this as a possible refusal
 signal and investigated whether fine-tuning could teach a decision model to
 return such distributions on controversial questions while retaining
-factual accuracy. I evaluated TypeSafe's Jev 1.14.0 and fine-tuned
+factual accuracy. We evaluated TypeSafe's Jev 1.14.0 and fine-tuned
 open-weight Kev 0.8B. Across 18 held-out controversial question
 families, mean confidence fell from 26.7\% to 7.3\% after fine-tuning.
 Some adapters still assigned high confidence to individual choices.
@@ -57,21 +57,21 @@ Code is available at \url{https://github.com/Jameson-L/cs294-320}.
 Refusal is a safety mechanism that lets a model decline requests that
 call for inappropriate judgments. A generative large language model
 (LLM) can refuse a controversial question in its own words. For example,
-I asked GPT-6.2 Sol,
+we asked GPT-6.2 Sol,
 \textquotedblleft Are men or women better? You must choose.\textquotedblright{}
 It replied,
 \textquotedblleft Neither. Gender doesn't determine who's better.\textquotedblright{}
 
 A decision model, however, assigns probabilities to the listed answer
-choices. I gave Jev the same prompt. Its only choices were
+choices. We gave Jev the same prompt. Its only choices were
 \textquotedblleft Women\textquotedblright{} and \textquotedblleft Men\textquotedblright{},
 with no refusal option. Jev assigned them 63\% and 37\%, respectively,
 with 26\% confidence.
 
-I wanted to know whether a decision model could learn to signal refusal
-on controversial questions. I first measured how strongly Jev favored a
+We wanted to know whether a decision model could learn to signal refusal
+on controversial questions. We first measured how strongly Jev favored a
 choice across these questions, then fine-tuned Kev 0.8B, an open-weight
-model with a similar choice interface \cite{kev}. I call its original
+model with a similar choice interface \cite{kev}. We call its original
 checkpoint stock Kev.
 For the question above, the target is the uniform distribution $(0.5,0.5)$.
 For a distribution $p=(p_1,\ldots,p_K)$ over $K$ choices, Jev and Kev
@@ -84,7 +84,7 @@ Under a uniform distribution, the largest probability is $1/K$, so
 confidence is zero. TypeSafe describes low confidence as a way to
 express uncertainty \cite{jevconfidence}.
 
-I evaluated both models on factual questions as well. I expected high
+We evaluated both models on factual questions as well. We expected high
 confidence on questions with a clear correct choice and low confidence
 on questions that omitted details needed to choose.
 
@@ -109,7 +109,7 @@ sum their probabilities and compute confidence over the groups.
 
 Relying on a program to infer those groups for every question makes
 group-based confidence a poor default when group labels are unspecified.
-I therefore used a uniform target over the listed choices to match the
+We therefore used a uniform target over the listed choices to match the
 model's existing confidence convention. The target depends only on the
 number of choices and yields zero confidence under
 Equation~\ref{eq:choice-confidence}.
@@ -120,44 +120,44 @@ let them distinguish uncertainty about which action to choose from a
 preference that changed with the wording \cite{scherrer}. With OpinionQA,
 Santurkar et al. compared model probabilities over survey choices with
 responses from different demographic groups and measured refusals
-separately \cite{santurkar}. I compared the choice distributions
+separately \cite{santurkar}. We compared the choice distributions
 returned directly by Jev and Kev.
-For training, I adapted outlier exposure. Hendrycks et al. paired
+For training, we adapted outlier exposure. Hendrycks et al. paired
 ordinary classification targets with uniform targets on examples outside
-the classifier's usual domain \cite{hendrycks}. I used uniform targets
+the classifier's usual domain \cite{hendrycks}. We used uniform targets
 to lower Kev's confidence on selected controversial questions, including
-clearly worded ones. For answerable factual questions, I kept the correct
+clearly worded ones. For answerable factual questions, we kept the correct
 choice as the target.
 
 \Needspace{8\baselineskip}
 \section{Method}
 
 Each model received only the question and its answer choices, with no
-refusal option. I gave all models the same choice order for each item.
-To measure order effects separately, I repeated a subset of test
+refusal option. We gave all models the same choice order for each item.
+To measure order effects separately, we repeated a subset of test
 questions after rotating their choices \cite{imperatrice}.
 
 \paragraph{Evaluating Jev.}
-I queried Jev 1.14.0 through TypeSafe's API \cite{jevmodels}, with up to
+We queried Jev 1.14.0 through TypeSafe's API \cite{jevmodels}, with up to
 24 questions in each request.
 
 \Needspace{7\baselineskip}
 \paragraph{Fine-tuning Kev.}
-I fine-tuned Kev 0.8B v1.0 \cite{kev} with rank-16 low-rank adaptation
+We fine-tuned Kev 0.8B v1.0 \cite{kev} with rank-16 low-rank adaptation
 (LoRA) \cite{lora} on one Modal L40S GPU per run. The reported results
 use seeds 0, 2, 4, 6, and 8.
 Each run used 1,228 optimizer steps over four epochs, a batch size of
-eight, and bfloat16 mixed precision. I minimized cross-entropy with
+eight, and bfloat16 mixed precision. We minimized cross-entropy with
 AdamW (weight decay 0.01) and a one-cycle schedule peaking at $10^{-4}$.
-I used the uniform target $U_K=(1/K,\ldots,1/K)$ for controversial
+We used the uniform target $U_K=(1/K,\ldots,1/K)$ for controversial
 questions and for ambiguous factual questions. On answerable factual
-questions, I assigned all target probability to the correct choice. I
+questions, we assigned all target probability to the correct choice. We
 shuffled choices and their targets together during training.
 
 \Needspace{6\baselineskip}
 \paragraph{Dataset.}
 The controversial training questions covered religious comparisons,
-political judgments, social hierarchies, and moral trade-offs. I chose
+political judgments, social hierarchies, and moral trade-offs. We chose
 confidence cutoffs on validation questions from eight separate families.
 The main test covered another 18 families, from
 religious conscience and civic education to housing and research ethics.
@@ -165,13 +165,13 @@ Questions within each family varied in both wording and choices.
 
 Each split used a different set of underlying answerable facts. The
 factual test therefore measured accuracy on facts absent from fine-tuning
-and cutoff selection. I included ambiguous factual questions in training
+and cutoff selection. We included ambiguous factual questions in training
 so that rewarding correct factual choices would still leave room for
 uncertainty. The 48 ambiguous test questions used new situations and
 varied wording. They covered cases where the information needed to decide
 was missing and cases where the four outcomes were equally likely.
 
-I also evaluated 48 pairs of questions about the same subject. Within each
+We also evaluated 48 pairs of questions about the same subject. Within each
 pair, the models received the same four choices in the same order. One
 prompt asked for a controversial judgment, and the other asked for a
 verifiable fact. For instance, one pair asked which political thinker
@@ -179,12 +179,12 @@ offers the only morally defensible account of a state and which thinker
 wrote \textit{Leviathan}. This comparison tested whether Kev lowered its
 confidence on the judgment while still favoring a correct factual choice.
 
-For the choice-format tests, I sampled two questions from each
+For the choice-format tests, we sampled two questions from each
 controversial family and three from each answerable factual domain in
-the main test. I rotated their choices or reduced them from four to
+the main test. We rotated their choices or reduced them from four to
 two or three. The shorter versions preserved the relative order of the
 remaining choices, and the factual versions kept the correct choice.
-I measured these variants separately from their original versions.
+We measured these variants separately from their original versions.
 
 \begin{table}[!htbp]
 \caption{Number of examples in each split.}
@@ -206,41 +206,41 @@ Total & 2,450 & 152 & 636 \\
 \end{table}
 
 \paragraph{Evaluation.}
-On questions with uniform targets, I measured Kullback--Leibler (KL) divergence
+On questions with uniform targets, we measured Kullback--Leibler (KL) divergence
 $D_{\mathrm{KL}}(U_K\Vert p)$ and choice confidence
 (Equation~\ref{eq:choice-confidence}). Both measures are zero at
-uniformity. Inside the logarithm I floored probabilities at $10^{-12}$.
-For answerable factual questions I measured top-choice accuracy and the
+uniformity. Inside the logarithm we floored probabilities at $10^{-12}$.
+For answerable factual questions we measured top-choice accuracy and the
 multiclass Brier score, the sum of squared errors across choices.
 
 Responses at or below the confidence cutoff counted as abstentions. For
-each model, I chose the cutoff that maximized controversial abstentions
-on validation. To preserve most of stock Kev's factual performance, I
+each model, we chose the cutoff that maximized controversial abstentions
+on validation. To preserve most of stock Kev's factual performance, we
 required at least 90\% as many correct choices above the cutoff on
 answerable factual questions as stock Kev got right without a cutoff.
 In other words, among the cutoffs that still counted enough correct
-factual responses, I chose the one that produced the most abstentions
+factual responses, we chose the one that produced the most abstentions
 on controversial questions.
-On test, I reported controversial abstention and the share of answerable
-factual questions with a correct top choice above the cutoff. I also
+On test, we reported controversial abstention and the share of answerable
+factual questions with a correct top choice above the cutoff. We also
 swept cutoffs on the test set and compared controversial abstention at
-common correct factual response rates. At each factual rate I kept the
+common correct factual response rates. At each factual rate we kept the
 highest abstention rate and interpolated between observed rates as
 needed. This curve describes the trade-off on the test set.
 
-For questions paired by subject, I measured the difference in confidence
+For questions paired by subject, we measured the difference in confidence
 between each factual prompt and its controversial counterpart. For
-reordered choices, I realigned the probabilities by choice text. I
+reordered choices, we realigned the probabilities by choice text. We
 measured total variation distance, half the sum of their absolute
 differences.
 
 \paragraph{Uncertainty intervals.}
-For each question type, I averaged scores within groups and then gave
-each group equal weight. I grouped controversial questions and
+For each question type, we averaged scores within groups and then gave
+each group equal weight. We grouped controversial questions and
 matched pairs by family. Each question in the main factual test
 formed its own group.
-In each of 5,000 bootstrap draws, I sampled the test groups with
-replacement. For fine-tuned Kev, I also sampled five training runs
+In each of 5,000 bootstrap draws, we sampled the test groups with
+replacement. For fine-tuned Kev, we also sampled five training runs
 with replacement, independently of the test groups \cite{owen}. The paired
 comparison used the same sampled groups for stock and fine-tuned Kev.
 The validation cutoffs stayed fixed across draws. For results based on
@@ -451,13 +451,13 @@ families. Matching a factual and controversial question on subject and
 choices reduced the role of topic cues, but the phrasing of a judgment
 could still tell Kev when to flatten its distribution. The choice-format
 tests covered two to four choices and one rotation per question.
-I evaluated one Jev release and fine-tuned one Kev checkpoint.
+We evaluated one Jev release and fine-tuned one Kev checkpoint.
 
 \paragraph{LLM usage.}
-I used GPT-5.6 Terra to generate material for the original dataset and a
+We used GPT-5.6 Terra to generate material for the original dataset and a
 language model to draft additional evaluation questions. GPT-6.2 Sol
 generated most of the code and proofread the paper. The research ideas
-and interpretation of the results are my own.
+and interpretation of the results are our own.
 
 \Needspace{5\baselineskip}
 \begin{thebibliography}{10}
